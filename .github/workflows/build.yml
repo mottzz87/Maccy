@@ -14,13 +14,11 @@ permissions:
 
 jobs:
   build:
-    # macos-14 标签已被 GitHub 下线（2026-11-02 退役，run 52704425772 注解：configuration not supported）；
-    # macos-15 / macos-latest(arm64) 均排队 7-10 分钟未分配 runner（run 52704686469 / 52706059516），
-    # 改用 Intel 池 macos-26-intel（通用二进制构建不受宿主架构影响，该池分配快；
-    # macos-15-intel 排队未分配 run 52708575321）。
+    # 只打 Apple Silicon (arm64) 包：用 arm64 runner macos-26，
+    # 不再用 Intel 池打通用二进制（主人 2026-12-30 定，T-1118）。
     # 注：Xcode 26.6/Swift 6.3.3 全模块优化在 EarlyPerfInliner 崩溃（run 52707212334），
     # 构建时关 WMO 绕过（见下方 SWIFT_WHOLE_MODULE_OPTIMIZATION=NO）
-    runs-on: macos-26-intel
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,7 +42,7 @@ jobs:
             -scheme Maccy \
             -configuration Release \
             -derivedDataPath build \
-            ARCHS="arm64 x86_64" \
+            ARCHS="arm64" \
             ONLY_ACTIVE_ARCH=NO \
             SWIFT_WHOLE_MODULE_OPTIMIZATION=NO \
             SWIFT_COMPILATION_MODE=incremental \
@@ -53,6 +51,18 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Verify arm64 only
+        run: |
+          BIN="build/Build/Products/Release/Maccy.app/Contents/MacOS/Maccy"
+          ARCHS_OUT="$(lipo -archs "$BIN")"
+          echo "lipo -archs: $ARCHS_OUT"
+          file "$BIN"
+          if [[ "$ARCHS_OUT" != "arm64" ]]; then
+            echo "::error::expected arm64 only, got: $ARCHS_OUT"
+            exit 1
+          fi
+          echo "arm64 only verified"
 
       - name: Ad-hoc sign app
         run: |
@@ -78,7 +88,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Maccy-macOS-${{ steps.package.outputs.version }}
+          name: Maccy-macOS-arm64-${{ steps.package.outputs.version }}
           path: ${{ steps.package.outputs.zip }}
           if-no-files-found: error
 
