@@ -6,6 +6,7 @@ struct HeaderView: View {
   @State private var stripState = CardStripState.shared
 
   @FocusState.Binding var searchFocused: Bool
+  @Default(.maxDisplayedItems) private var maxDisplayedItems
 
   @Environment(\.colorScheme) private var colorScheme
 
@@ -107,6 +108,9 @@ struct HeaderView: View {
     } else {
       let recent = appState.history.unpinnedItems.count
       let total = appState.history.itemsWithoutRenderLimit.count
+      // Reading the preference here makes the pill refresh when the display
+      // limit changes in Settings.
+      _ = maxDisplayedItems
       let recentText = Self.numberFormatter.string(from: NSNumber(value: recent)) ?? "\(recent)"
       let totalText = Self.numberFormatter.string(from: NSNumber(value: total)) ?? "\(total)"
       text = String(

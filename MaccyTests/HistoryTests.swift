@@ -406,6 +406,112 @@ extension SharedStateTests {
       #expect(history.unpinnedItems.count == History.maxRenderedUnpinnedItems)
     }
 
+    @Test("Displayed items limit is configurable (20...100000) and search covers full history")
+    func configurableDisplayLimit() async throws {
+      let savedSearchMode = Defaults[.searchMode]
+      let savedDisplayLimit = Defaults[.maxDisplayedItems]
+      Defaults[.searchMode] = .exact
+      Defaults[.maxDisplayedItems] = 20
+      defer {
+        Defaults[.searchMode] = savedSearchMode
+        Defaults[.maxDisplayedItems] = savedDisplayLimit
+      }
+      Defaults[.size] = 100
+
+      var oldest: HistoryItemDecorator?
+      for index in 0..<30 {
+        let item = historyItem(index == 0 ? "needle-limit" : "limit-\(index)")
+        item.firstCopiedAt = Date(timeIntervalSince1970: TimeInterval(index))
+        item.lastCopiedAt = item.firstCopiedAt
+        let decorator = history.add(item)
+        if index == 0 { oldest = decorator }
+      }
+
+      #expect(history.unpinnedItems.count == 20)
+      #expect(!history.unpinnedItems.contains(oldest!))
+      #expect(history.itemsWithoutRenderLimit.contains(oldest!))
+
+      history.searchQuery = "needle-limit"
+      try await Task.sleep(for: .milliseconds(500))
+      #expect(history.unpinnedItems == [oldest!])
+
+      history.searchQuery = ""
+      try await Task.sleep(for: .milliseconds(500))
+      #expect(history.unpinnedItems.count == 20)
+
+      // Bounds are clamped to 20...100000.
+      #expect(History.effectiveDisplayedItems(1) == History.minDisplayedItems)
+      #expect(History.effectiveDisplayedItems(20) == 20)
+      #expect(History.effectiveDisplayedItems(500) == 500)
+      #expect(History.effectiveDisplayedItems(100_000) == 100_000)
+      #expect(History.effectiveDisplayedItems(999_999) == History.maxDisplayedItemsLimit)
+      #expect(History.maxDisplayedItemsLimit == 100_000)
+    }
+
+    @Test("Incremental render window starts at 100 and grows by 20")
+    func incrementalRenderWindow() {
+      let state = CardStripState()
+      let items = (0..<250).map { index in
+        historyItem("card-\(index)", persisted: false)
+      }
+      let decorators = items.map { HistoryItemDecorator($0) }
+
+      state.updateVisible(items: decorators, windowKey: "all||0|500")
+      #expect(state.visibleCount == 250)
+      #expect(state.renderedCount == CardStripState.initialRenderCount)
+      #expect(state.renderedCount == 100)
+
+      // Not near the end yet: window stays at 100.
+      state.loadMoreIfNeeded(currentIndex: 50, total: 250)
+      #expect(state.renderedCount == 100)
+
+      // Scrolling close to the rendered end appends 20 cards.
+      state.loadMoreIfNeeded(currentIndex: 94, total: 250)
+      #expect(state.renderedCount == 120)
+      state.loadMoreIfNeeded(currentIndex: 100, total: 250)
+      #expect(state.renderedCount == 120)
+      state.loadMoreIfNeeded(currentIndex: 114, total: 250)
+      #expect(state.renderedCount == 140)
+
+      // Never exceeds the candidate count.
+      state.loadMoreIfNeeded(currentIndex: 240, total: 250)
+      #expect(state.renderedCount == 250)
+      state.loadMoreIfNeeded(currentIndex: 249, total: 250)
+      #expect(state.renderedCount == 250)
+
+      // Changing the window key (query / category / reload) resets to 100.
+      state.updateVisible(items: decorators, windowKey: "all|query|0|500")
+      #expect(state.renderedCount == 100)
+
+      // Reopening the popup resets to 100 as well.
+      state.loadMoreIfNeeded(currentIndex: 94, total: 250)
+      #expect(state.renderedCount == 120)
+      state.resetRenderWindow()
+      #expect(state.renderedCount == 100)
+
+      // Keyboard navigation past the window expands it to include the target.
+      state.ensureRendered(through: 130)
+      #expect(state.renderedCount > 130)
+      #expect(state.renderedCount <= 250)
+      state.ensureRendered(through: 10)
+      #expect(state.renderedCount > 130)
+    }
+
+    @Test("Incremental window never exceeds a short result list")
+    func shortResultWindow() {
+      let state = CardStripState()
+      let decorators = (0..<40).map { index in
+        HistoryItemDecorator(historyItem("short-\(index)", persisted: false))
+      }
+      state.updateVisible(items: decorators, windowKey: "all|q|0|500")
+      #expect(state.visibleCount == 40)
+      #expect(state.renderedCount == 40)
+      state.loadMoreIfNeeded(currentIndex: 39, total: 40)
+      #expect(state.renderedCount == 40)
+      state.resetRenderWindow()
+      #expect(state.renderedCount == 40)
+    }
+
     @Test("Re-adding bottom-most pinned item at full capacity")
     func readdingBottomMostPinnedItemAtFullCapacity() {
       // Regression test for a crash when re-copying (invoking) the bottom-most

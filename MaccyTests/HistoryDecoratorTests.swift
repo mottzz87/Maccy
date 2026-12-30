@@ -132,6 +132,26 @@ extension SharedStateTests {
       #expect(itemDecorator.attributedTitle == nil)
     }
 
+    @Test("Deferred highlight is applied when the card appears")
+    func deferredHighlight() throws {
+      let itemDecorator = historyItemDecorator("foo bar baz")
+      let ranges = [range(from: 1, to: 2, in: itemDecorator)]
+
+      itemDecorator.deferHighlight("foo", ranges: ranges)
+      #expect(itemDecorator.attributedTitle == nil)
+
+      itemDecorator.applyDeferredHighlightIfNeeded()
+      var expectedTitle = AttributedString("foo bar baz")
+      expectedTitle[try #require(expectedTitle.range(of: "oo"))].font = .bold(.body)()
+      #expect(itemDecorator.attributedTitle == expectedTitle)
+
+      itemDecorator.deferHighlight("foo", ranges: ranges)
+      #expect(itemDecorator.attributedTitle == nil)
+      itemDecorator.clearDeferredHighlight()
+      itemDecorator.applyDeferredHighlightIfNeeded()
+      #expect(itemDecorator.attributedTitle == nil)
+    }
+
     private func historyItemDecorator(
       _ value: String?,
       application: String? = "com.apple.finder"

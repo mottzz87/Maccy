@@ -18,6 +18,7 @@ struct HistoryListView: View {
 
   @State private var stripState = CardStripState.shared
   @State private var filterCache = CardFilterCache()
+  @Default(.maxDisplayedItems) private var maxDisplayedItems
 
   private var pinnedItems: [HistoryItemDecorator] {
     appState.history.pinnedItems
@@ -40,6 +41,8 @@ struct HistoryListView: View {
       CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
     }
     let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
+    let windowKey = "\(stripState.category.rawValue)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)"
+    let renderedItems = Array(items.prefix(min(stripState.renderedCount, items.count)))
 
     ScrollView(.horizontal, showsIndicators: false) {
       ScrollViewReader { proxy in
@@ -50,9 +53,12 @@ struct HistoryListView: View {
             emptyState
           } else {
             LazyHStack(alignment: .bottom, spacing: Popup.cardSpacing) {
-              ForEach(items) { item in
+              ForEach(Array(renderedItems.enumerated()), id: \.element.id) { index, item in
                 HistoryCardView(item: item)
                   .id(item.id)
+                  .onAppear {
+                    stripState.loadMoreIfNeeded(currentIndex: index, total: items.count)
+                  }
               }
             }
             .padding(.horizontal, 18)
@@ -79,9 +85,18 @@ struct HistoryListView: View {
           }
         }
         .task(id: appState.navigator.scrollTarget) {
-          guard appState.navigator.scrollTarget != nil else { return }
+          guard let scrollTarget = appState.navigator.scrollTarget else { return }
 
-          try? await Task.sleep(for: .milliseconds(10))
+          // Keyboard navigation can move past the incrementally rendered
+          // window: expand it first so the target card exists for scrollTo.
+          let targetIndex = stripState.visibleItems.firstIndex(where: { $0.id == scrollTarget })
+          var needsExtraRenderTick = false
+          if let targetIndex, targetIndex >= stripState.renderedCount {
+            stripState.ensureRendered(through: targetIndex)
+            needsExtraRenderTick = true
+          }
+
+          try? await Task.sleep(for: .milliseconds(needsExtraRenderTick ? 40 : 10))
           guard !Task.isCancelled else { return }
 
           if let selection = appState.navigator.scrollTarget {
@@ -97,18 +112,26 @@ struct HistoryListView: View {
         }
         .task(id: taskID) {
           if stripState.isSearching {
-            stripState.updateVisible(items: [])
+            stripState.updateVisible(items: [], windowKey: windowKey)
             return
           }
-          stripState.updateVisible(items: items)
+          stripState.updateVisible(items: items, windowKey: windowKey)
           clampSelection(to: items)
         }
-        .onChange(of: appState.navigator.leadSelection) { _, _ in
+        .onChange(of: appState.navigator.leadSelection) { _, newLead in
+          // Expand the render window when the lead selection moves past it
+          // (keyboard navigation), so the selected card is always rendered.
+          if let newLead,
+             let index = items.firstIndex(where: { $0.id == newLead }) {
+            stripState.ensureRendered(through: index)
+          }
           guard !stripState.isSearching, stripState.category != .all else { return }
           clampSelection(to: stripState.visibleItems)
         }
         .onChange(of: scenePhase) {
           if scenePhase == .active {
+            // Popup (re)opened: show the first screenful again.
+            stripState.resetRenderWindow()
             searchFocused = true
             appState.navigator.isKeyboardNavigating = true
             let firstCard = stripState.visibleItems.first
@@ -122,6 +145,13 @@ struct HistoryListView: View {
         }
         .onChange(of: searchQuery) { _, newValue in
           stripState.isSearching = !newValue.isEmpty
+          stripState.resetRenderWindow()
+        }
+        .onChange(of: stripState.category) { _, _ in
+          stripState.resetRenderWindow()
+        }
+        .onChange(of: maxDisplayedItems) { _, _ in
+          stripState.resetRenderWindow()
         }
         .task(id: searchQuery) {
           guard !searchQuery.isEmpty else { return }
