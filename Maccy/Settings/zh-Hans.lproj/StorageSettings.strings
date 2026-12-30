@@ -5,8 +5,10 @@
 "Text" = "文本";
 "SaveDescription" = "设置何种类型的内容会被保存。";
 "Size" = "数量：";
-"SizeTooltip" = "保留条历史记录。\n默认: 200。";
+"SizeTooltip" = "保留条历史记录。\n默认: 200，最大 100000。";
 "CurrentSizeTooltip" = "磁盘上的当前大小。";
+"DisplayLimit" = "展示条数：";
+"DisplayLimitTooltip" = "卡片流中最多可浏览的最近记录条数。\n默认: 500，范围 20–100000。搜索仍覆盖全部历史。";
 "SortBy" = "排序方式：";
 "LastCopiedAt" = "上次复制时间";
 "FirstCopiedAt" = "首次复制时间";

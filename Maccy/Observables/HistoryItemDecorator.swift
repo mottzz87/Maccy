@@ -199,6 +199,34 @@ class HistoryItemDecorator: Identifiable, Hashable, HasVisibility {
     generateThumbnailImage()
   }
 
+  @ObservationIgnored
+  private var deferredHighlight: (query: String, ranges: [Range<String.Index>])?
+
+  /// Stores highlight ranges to be applied when the card is actually rendered
+  /// (used for search results past the first screenful, ISS-438 / T-1141).
+  func deferHighlight(_ query: String, ranges: [Range<String.Index>]) {
+    deferredHighlight = (query: query, ranges: ranges)
+    if attributedTitle != nil {
+      attributedTitle = nil
+    }
+  }
+
+  /// Called when the card view appears: applies a deferred highlight if any.
+  func applyDeferredHighlightIfNeeded() {
+    guard let pending = deferredHighlight else { return }
+    deferredHighlight = nil
+    highlight(pending.query, pending.ranges)
+  }
+
+  /// Drops any deferred highlight and returns the title to plain text.
+  func clearDeferredHighlight() {
+    guard deferredHighlight != nil else { return }
+    deferredHighlight = nil
+    if attributedTitle != nil {
+      attributedTitle = nil
+    }
+  }
+
   func highlight(_ query: String, _ ranges: [Range<String.Index>]) {
     guard !query.isEmpty, !title.isEmpty else {
       attributedTitle = nil

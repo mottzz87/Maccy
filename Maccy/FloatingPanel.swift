@@ -57,7 +57,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     standardWindowButton(.miniaturizeButton)?.isHidden = true
     standardWindowButton(.zoomButton)?.isHidden = true
 
-    contentView = NSHostingView(
+    contentView = FirstMouseHostingView(
       rootView: FloatingPanelRootView(
         content: view(),
         onWindowDragEnded: { [weak self] in
@@ -88,6 +88,16 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func open(height: CGFloat, at popupPosition: PopupPosition = Defaults[.popupPosition]) {
+    // Remember which application had focus before the popup took key, so the
+    // paste after a card click can be delivered to it (ISS-438 / T-1141).
+    // The panel is non-activating, so frontmost usually stays the target app;
+    // never overwrite the target with Maccy itself.
+    if let frontmost = NSWorkspace.shared.frontmostApplication,
+       frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+      AppState.shared.popup.previousApplication = frontmost
+    }
+    AppState.shared.popup.notePopupOpened()
+
     let visibleFrame = (NSScreen.forPopup ?? NSScreen.main)?.visibleFrame
     let dockWidth = visibleFrame.map { Popup.dockWidth(forScreenWidth: $0.width) } ?? Defaults[.windowSize].width
     var size = Defaults[.windowSize]
@@ -212,19 +222,33 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   override func close() {
+    // `resignKey()` also calls `close()`; make close idempotent so the close
+    // triggered by a selection is not reset/called twice (ISS-438 / T-1141).
+    guard isPresented else { return }
+    isPresented = false
     super.close()
     let appState = AppState.shared
     appState.preview.state = .closed
     appState.isEditingItem = false
     appState.navigator.isDragAndDropInProgress = false
     appState.navigator.isManualMultiSelect = false
-    isPresented = false
     statusBarButton?.isHighlighted = false
     onClose()
   }
 
   // Allow text inputs inside the panel can receive focus
   override var canBecomeKey: Bool {
+    return true
+  }
+}
+
+/// Hosting view that delivers the very first click even when the panel is not
+/// key yet. Without this the click was sometimes swallowed just to make the
+/// window key, so a single click needed a second click to paste
+/// (ISS-438 / T-1141). `NSWindow` itself has no `acceptsFirstMouse`, so the
+/// override belongs on the content view that receives the mouse event.
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
     return true
   }
 }

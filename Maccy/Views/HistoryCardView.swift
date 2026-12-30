@@ -302,16 +302,62 @@ enum CardListBuilder {
 final class CardStripState {
   static let shared = CardStripState()
 
+  /// First screenful rendered when the list or a search result is shown.
+  static let initialRenderCount = 100
+  /// Cards appended each time the user scrolls close to the rendered end.
+  static let renderBatchSize = 20
+  /// How many cards before the rendered end trigger the next batch.
+  static let preloadThreshold = 6
+
   var category: CardCategory = .all
   var isSearching = false
   var storageError: String?
 
   private(set) var visibleItems: [HistoryItemDecorator] = []
+  /// Total number of candidates (search matches or display-limited history).
   private(set) var visibleCount = 0
+  /// Number of cards currently materialized in the strip: starts at 100 and
+  /// grows by 20 while scrolling (ISS-438 / T-1141).
+  private(set) var renderedCount = 0
 
-  func updateVisible(items: [HistoryItemDecorator]) {
+  private var windowKey = ""
+
+  /// Updates the candidate list. The incremental render window resets to the
+  /// first 100 cards whenever the window key changes (query, category,
+  /// display limit or a reload of the history).
+  func updateVisible(items: [HistoryItemDecorator], windowKey: String) {
     visibleItems = items
     visibleCount = items.count
+    let initial = min(Self.initialRenderCount, items.count)
+    if windowKey != self.windowKey {
+      self.windowKey = windowKey
+      renderedCount = initial
+    } else {
+      renderedCount = min(max(renderedCount, initial), items.count)
+    }
+  }
+
+  /// Resets the incremental render window back to the first 100 cards
+  /// (called when the popup reopens).
+  func resetRenderWindow() {
+    renderedCount = min(Self.initialRenderCount, visibleCount)
+  }
+
+  /// Called when a card appears while scrolling: silently appends the next
+  /// batch once the user gets close to the end of the rendered window.
+  func loadMoreIfNeeded(currentIndex: Int, total: Int) {
+    guard total > renderedCount else { return }
+    let threshold = max(0, renderedCount - Self.preloadThreshold)
+    guard currentIndex >= threshold else { return }
+    renderedCount = min(renderedCount + Self.renderBatchSize, total)
+  }
+
+  /// Expands the render window so the card at `index` is materialized; used
+  /// when keyboard navigation moves beyond the rendered window.
+  func ensureRendered(through index: Int) {
+    guard index >= 0, index < visibleCount, index >= renderedCount else { return }
+    let target = min(index + 1 + Self.renderBatchSize, visibleCount)
+    renderedCount = target
   }
 
   /// Moves the selection to the next/previous card in the currently visible
@@ -326,9 +372,12 @@ final class CardStripState {
     if let lead = navigator.leadHistoryItem,
        let index = items.firstIndex(where: { $0.id == lead.id }) {
       let nextIndex = (index + delta + items.count) % items.count
+      ensureRendered(through: nextIndex)
       navigator.select(item: items[nextIndex])
     } else {
-      navigator.select(item: delta >= 0 ? items[0] : items[items.count - 1])
+      let index = delta >= 0 ? 0 : items.count - 1
+      ensureRendered(through: index)
+      navigator.select(item: items[index])
     }
   }
 }
@@ -488,6 +537,7 @@ struct HistoryCardView: View {
     }
     .onAppear {
       item.ensureThumbnailImage()
+      item.applyDeferredHighlightIfNeeded()
     }
     .accessibilityElement(children: .ignore)
     .accessibilityIdentifier("copy-history-item")
@@ -509,8 +559,13 @@ struct HistoryCardView: View {
       appState.navigator.addToSelection(item: item)
     } else {
       let flags = NSEvent.ModifierFlags.currentModifierFlags
-      Task {
-        appState.history.select(item, flags: flags)
+      // Run synchronously in the tap handler: deferring to a Task used to
+      // leave a gap in which a double-click's second tap could re-enter
+      // (or the panel could close first) and the paste could be dropped
+      // (ISS-438 / T-1141). A plain click/double-click always copies and
+      // pastes into the previously focused input.
+      MainActor.assumeIsolated {
+        appState.history.select(item, flags: flags, pasteAlways: flags.isEmpty)
       }
     }
   }

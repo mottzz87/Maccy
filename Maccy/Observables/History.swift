@@ -11,12 +11,29 @@ import SwiftData
 @Observable
 class History: ItemsContainer { // swiftlint:disable:this type_body_length
   static let shared = History()
+  /// Lower/upper bounds for the "displayed cards" preference. The default is
+  /// 500 most recent unpinned items (ISS-438 / T-1141).
+  static let minDisplayedItems = 20
+  static let maxDisplayedItemsLimit = 100_000
+
   /// Maximum number of unpinned items rendered (and keyboard-navigable) when
-  /// no search is active. Storage may hold far more items than this (e.g.
-  /// `historySize` raised via `defaults write`); rendering all of them makes
-  /// opening the popup slow. Searching still filters the full history, and
-  /// pinned items are always rendered in full.
-  static let maxRenderedUnpinnedItems = 1_000
+  /// no search is active. Configurable in Settings (`maxDisplayedItems`,
+  /// default 500, range 20...100_000). Storage may hold far more items than
+  /// this (e.g. `historySize` raised up to 100_000); rendering all of them
+  /// makes opening the popup slow. Searching still filters the full history,
+  /// and pinned items are always rendered in full.
+  static var maxRenderedUnpinnedItems: Int {
+    effectiveDisplayedItems(Defaults[.maxDisplayedItems])
+  }
+
+  static func effectiveDisplayedItems(_ value: Int) -> Int {
+    min(max(value, minDisplayedItems), maxDisplayedItemsLimit)
+  }
+
+  /// Incremented whenever the full history is (re)loaded from storage, so the
+  /// card strip can reset its incremental render window.
+  private(set) var loadGeneration = 0
+
   let logger = Logger(label: "org.p0deje.Maccy")
 
   var pasteStack: PasteStack?
@@ -107,6 +124,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   private var filteredUnpinnedItems: [HistoryItemDecorator] = []
 
   @ObservationIgnored
+  private var deferredHighlightItems: [HistoryItemDecorator] = []
+
+  @ObservationIgnored
   private var sessionLog: [Int: HistoryItem] = [:]
 
 #if DEBUG
@@ -186,6 +206,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     pruneExpiredItems()
 
     updateShortcuts()
+    loadGeneration += 1
     // Ensure that panel size is proper *after* loading all items.
     Task {
       AppState.shared.popup.needsResize = true
@@ -411,33 +432,67 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   @MainActor
-  func select(_ item: HistoryItemDecorator?, flags modifierFlags: NSEvent.ModifierFlags) {
+  func select(
+    _ item: HistoryItemDecorator?,
+    flags modifierFlags: NSEvent.ModifierFlags,
+    pasteAlways: Bool = false
+  ) {
     guard let item else {
       return
     }
 
+    // Decide the action first so an unknown modifier combination never locks
+    // the re-entrancy guard.
+    enum SelectionAction {
+      case copyOnly
+      case copyAndPaste
+      case copyAndPasteWithoutFormatting
+    }
+
+    let action: SelectionAction
     if modifierFlags.isEmpty {
-      AppState.shared.popup.close()
-      Clipboard.shared.copy(item.item, removeFormatting: Defaults[.removeFormattingByDefault])
-      if Defaults[.pasteByDefault] {
-        Clipboard.shared.paste()
+      if pasteAlways || Defaults[.pasteByDefault] {
+        action = Defaults[.removeFormattingByDefault]
+          ? .copyAndPasteWithoutFormatting
+          : .copyAndPaste
+      } else {
+        action = .copyOnly
       }
     } else {
       switch HistoryItemAction(modifierFlags) {
       case .copy:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item)
+        action = .copyOnly
       case .paste:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item)
-        Clipboard.shared.paste()
+        action = .copyAndPaste
       case .pasteWithoutFormatting:
-        AppState.shared.popup.close()
-        Clipboard.shared.copy(item.item, removeFormatting: true)
-        Clipboard.shared.paste()
+        action = .copyAndPasteWithoutFormatting
       case .unknown:
         return
       }
+    }
+
+    // A double-click delivers two taps: ignore any tap that arrives after a
+    // selection for this popup session has already started, so the item is
+    // copied and pasted exactly once (ISS-438 / T-1141).
+    guard AppState.shared.popup.beginSelection() else {
+      return
+    }
+
+    // Capture the previously focused application before the panel closes; the
+    // paste is scheduled against it once the panel is gone.
+    let targetApplication = AppState.shared.popup.previousApplication
+
+    AppState.shared.popup.close()
+
+    switch action {
+    case .copyOnly:
+      Clipboard.shared.copy(item.item, removeFormatting: false)
+    case .copyAndPaste:
+      Clipboard.shared.copy(item.item, removeFormatting: false)
+      Clipboard.shared.pasteAfterPopupCloses(targetApplication: targetApplication)
+    case .copyAndPasteWithoutFormatting:
+      Clipboard.shared.copy(item.item, removeFormatting: true)
+      Clipboard.shared.pasteAfterPopupCloses(targetApplication: targetApplication)
     }
 
     Task {
@@ -588,6 +643,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   private func updateSearchResults() {
+    // Drop any highlight deferred for the previous query's off-screen results.
+    clearDeferredHighlights()
+
     filteredPinnedItems = filteredItems(
       from: search.search(string: searchQuery, within: allPinnedItems)
     )
@@ -607,13 +665,36 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     updateUnpinnedShortcuts()
   }
 
-  private func filteredItems(from results: [Search.SearchResult]) -> [HistoryItemDecorator] {
-    results.map { result in
-      let item = result.object
-      item.highlight(searchQuery, result.ranges)
+  private func clearDeferredHighlights() {
+    deferredHighlightItems.forEach { $0.clearDeferredHighlight() }
+    deferredHighlightItems.removeAll(keepingCapacity: true)
+  }
 
-      return item
+  /// Maps search results to decorators. Title highlighting is applied eagerly
+  /// only for the first screenful of cards; the rest is highlighted lazily when
+  /// the card enters the incremental render window, so a common query matching
+  /// tens of thousands of items does not build tens of thousands of attributed
+  /// strings on the main thread up front (ISS-438 / T-1141).
+  private func filteredItems(from results: [Search.SearchResult]) -> [HistoryItemDecorator] {
+    var items: [HistoryItemDecorator] = []
+    items.reserveCapacity(results.count)
+
+    for (index, result) in results.enumerated() {
+      let item = result.object
+      if searchQuery.isEmpty {
+        item.clearDeferredHighlight()
+        item.highlight("", [])
+      } else if index < CardStripState.initialRenderCount {
+        item.clearDeferredHighlight()
+        item.highlight(searchQuery, result.ranges)
+      } else {
+        item.deferHighlight(searchQuery, ranges: result.ranges)
+        deferredHighlightItems.append(item)
+      }
+      items.append(item)
     }
+
+    return items
   }
 
   private func firstStoredItem(

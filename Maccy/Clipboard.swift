@@ -119,6 +119,59 @@ class Clipboard {
     }
   }
 
+  /// Pastes into the previously focused application once the popup panel has
+  /// actually closed and that application is active again (ISS-438 / T-1141).
+  ///
+  /// Root cause of the flaky click-to-paste: `History.select` used to call
+  /// `popup.close()` and post ⌘V in the same runloop turn. The panel is a
+  /// non-activating key window, so at that instant AppKit had not necessarily
+  /// handed key-window / activation back to the target app; the synthetic ⌘V
+  /// could be delivered to the closing Maccy panel or dropped entirely —
+  /// working or failing depending on timing.
+  ///
+  /// Here we hand activation back to the recorded frontmost application, wait
+  /// (bounded) until it is frontmost again, then give AppKit one more runloop
+  /// turn so its key window is restored before posting ⌘V.
+  @MainActor
+  func pasteAfterPopupCloses(targetApplication: NSRunningApplication?) {
+    let ownPID = ProcessInfo.processInfo.processIdentifier
+    let target: NSRunningApplication? = {
+      guard let app = targetApplication,
+            !app.isTerminated,
+            app.processIdentifier != ownPID else {
+        return nil
+      }
+      return app
+    }()
+
+    if let target, !target.isActive {
+      target.activate(options: [.activateIgnoringOtherApps])
+    }
+
+    Task { @MainActor [weak self] in
+      if let target {
+        var waitedMilliseconds = 0
+        let timeoutMilliseconds = 300
+        while waitedMilliseconds < timeoutMilliseconds {
+          try? await Task.sleep(for: .milliseconds(20))
+          waitedMilliseconds += 20
+          if target.isTerminated { break }
+          let frontmost = NSWorkspace.shared.frontmostApplication
+          if target.isActive && frontmost?.processIdentifier == target.processIdentifier {
+            break
+          }
+        }
+        // Let the target app's key window become first responder before ⌘V.
+        try? await Task.sleep(for: .milliseconds(35))
+      } else {
+        // Unknown target: give AppKit a runloop turn to restore the previous
+        // key window before posting ⌘V.
+        try? await Task.sleep(for: .milliseconds(60))
+      }
+      self?.paste()
+    }
+  }
+
   // Based on https://github.com/Clipy/Clipy/blob/develop/Clipy/Sources/Services/PasteService.swift.
   func paste() {
     Accessibility.check()

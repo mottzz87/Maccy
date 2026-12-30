@@ -82,6 +82,17 @@ class Popup {
 
   private var state: PopupState = .toggle
 
+  /// The application that was frontmost right before the popup opened.
+  /// Clicking a card pastes into this app once the panel has closed
+  /// (ISS-438 / T-1141).
+  var previousApplication: NSRunningApplication?
+
+  /// Timestamp of the selection that already started for this popup session.
+  /// A double-click delivers two taps; the second one must not copy/paste a
+  /// second time or interfere with the first paste.
+  private var selectionGuardStartedAt: Date?
+  private static let selectionReentryWindow: TimeInterval = 2.0
+
   init() {
     Self.migrateWindowSizeToDock()
     KeyboardShortcuts.onKeyDown(for: .popup, action: handleFirstKeyDown)
@@ -123,9 +134,32 @@ class Popup {
     AppState.shared.appDelegate?.panel.open(height: height, at: popupPosition)
   }
 
+  /// Marks the start of a selection (copy / paste). Returns `false` when a
+  /// selection already started moments ago in the same popup session, so a
+  /// double-click's second tap is ignored (ISS-438 / T-1141).
+  func beginSelection() -> Bool {
+    if let startedAt = selectionGuardStartedAt,
+       Date().timeIntervalSince(startedAt) < Self.selectionReentryWindow {
+      return false
+    }
+    selectionGuardStartedAt = Date()
+    return true
+  }
+
+  /// Clears the re-entrancy guard when the popup is opened again.
+  func resetSelectionGuard() {
+    selectionGuardStartedAt = nil
+  }
+
   func reset() {
     state = .toggle
     KeyboardShortcuts.enable(.popup)
+  }
+
+  /// Called from `FloatingPanel.open()` whenever the panel is shown (hotkey,
+  /// status item or reopen).
+  func notePopupOpened() {
+    resetSelectionGuard()
   }
 
   func close() {

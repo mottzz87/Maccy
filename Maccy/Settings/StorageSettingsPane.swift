@@ -57,6 +57,7 @@ struct StorageSettingsPane: View {
   }
 
   @Default(.size) private var size
+  @Default(.maxDisplayedItems) private var maxDisplayedItems
   @Default(.sortBy) private var sortBy
   @Default(.historyRetention) private var historyRetention
 
@@ -74,7 +75,14 @@ struct StorageSettingsPane: View {
   private let sizeFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
     formatter.minimum = 1
-    formatter.maximum = 999
+    formatter.maximum = 100_000
+    return formatter
+  }()
+
+  private let displayLimitFormatter: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.minimum = 20
+    formatter.maximum = 100_000
     return formatter
   }()
 
@@ -104,10 +112,10 @@ struct StorageSettingsPane: View {
       Settings.Section(label: { Text("Size", tableName: "StorageSettings") }) {
         HStack {
           TextField("", value: $size, formatter: sizeFormatter)
-            .frame(width: 80)
+            .frame(width: 96)
             .help(Text("SizeTooltip", tableName: "StorageSettings"))
             .accessibilityLabel(Text("Size", tableName: "StorageSettings"))
-          Stepper("", value: $size, in: 1...999)
+          Stepper("", value: $size, in: 1...100_000)
             .labelsHidden()
             .accessibilityLabel(Text("Size", tableName: "StorageSettings"))
           Text(storageSize)
@@ -117,6 +125,30 @@ struct StorageSettingsPane: View {
             .onAppear {
               storageSize = Storage.shared.size
             }
+        }
+        .onChange(of: size) { _, newValue in
+          let clamped = min(max(newValue, 1), 100_000)
+          if clamped != newValue {
+            size = clamped
+          }
+        }
+      }
+
+      Settings.Section(label: { Text("DisplayLimit", tableName: "StorageSettings") }) {
+        HStack {
+          TextField("", value: $maxDisplayedItems, formatter: displayLimitFormatter)
+            .frame(width: 96)
+            .help(Text("DisplayLimitTooltip", tableName: "StorageSettings"))
+            .accessibilityLabel(Text("DisplayLimit", tableName: "StorageSettings"))
+          Stepper("", value: $maxDisplayedItems, in: 20...100_000)
+            .labelsHidden()
+            .accessibilityLabel(Text("DisplayLimit", tableName: "StorageSettings"))
+        }
+        .onChange(of: maxDisplayedItems) { _, newValue in
+          let clamped = min(max(newValue, 20), 100_000)
+          if clamped != newValue {
+            maxDisplayedItems = clamped
+          }
         }
       }
 

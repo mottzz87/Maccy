@@ -5,8 +5,10 @@
 "Text" = "Text";
 "SaveDescription" = "Change what types of copied content should be stored.";
 "Size" = "Size:";
-"SizeTooltip" = "Number of history items to keep.\nDefault: 200.";
+"SizeTooltip" = "Number of history items to keep.\nDefault: 200. Maximum: 100,000.";
 "CurrentSizeTooltip" = "Current size on disk.";
+"DisplayLimit" = "Displayed cards:";
+"DisplayLimitTooltip" = "Maximum number of recent cards available in the strip while browsing.\nDefault: 500. Range: 20 to 100,000. Search still covers the full history.";
 "SortBy" = "Sort by:";
 "LastCopiedAt" = "Time of last copy";
 "FirstCopiedAt" = "Time of first copy";

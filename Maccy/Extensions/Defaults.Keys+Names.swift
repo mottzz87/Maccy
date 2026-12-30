@@ -52,7 +52,9 @@ nonisolated extension Defaults.Keys {
   static let menuIcon = Key<MenuIcon>("menuIcon", default: .maccy, suite: preferencesSuite)
   static let migrations = Key<[String: Bool]>("migrations", default: [:], suite: preferencesSuite)
   static let numberOfUsages = Key<Int>("numberOfUsages", default: 0, suite: preferencesSuite)
-  static let pasteByDefault = Key<Bool>("pasteByDefault", default: false, suite: preferencesSuite)
+  // Clicking a card always copies and pastes; keyboard selection (Enter)
+  // follows this preference. Default is paste (ISS-438 / T-1141).
+  static let pasteByDefault = Key<Bool>("pasteByDefault", default: true, suite: preferencesSuite)
   static let pinOrder = Key<PinOrder>("pinOrder", default: PinOrder(), suite: preferencesSuite)
   static let pinTo = Key<PinsPosition>("pinTo", default: .top, suite: preferencesSuite)
   static let popupPosition = Key<PopupPosition>("popupPosition", default: .cursor, suite: preferencesSuite)
@@ -69,6 +71,10 @@ nonisolated extension Defaults.Keys {
   static let showSpecialSymbols = Key<Bool>("showSpecialSymbols", default: true, suite: preferencesSuite)
   static let showTitle = Key<Bool>("showTitle", default: true, suite: preferencesSuite)
   static let size = Key<Int>("historySize", default: 200, suite: preferencesSuite)
+  // Maximum number of recent unpinned cards available in the strip while
+  // browsing (default 500; range 20...100_000). Search still covers the full
+  // history (ISS-438 / T-1141).
+  static let maxDisplayedItems = Key<Int>("maxDisplayedItems", default: 500, suite: preferencesSuite)
   // Default is unlimited so upgrading never deletes existing history;
   // the count cap above still applies.
   static let historyRetention = Key<HistoryRetention>(
