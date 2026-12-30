@@ -16,19 +16,20 @@ jobs:
   build:
     # macos-14 标签已被 GitHub 下线（2026-11-02 退役，run 52704425772 注解：configuration not supported）；
     # macos-15 / macos-latest(arm64) 均排队 7-10 分钟未分配 runner（run 52704686469 / 52706059516），
-    # 改用 Intel 池（通用二进制构建不受宿主架构影响）；
-    # macos-26-intel 的 Xcode 26.6/Swift 6.3.3 编译器在 EarlyPerfInliner 崩溃（run 52707212334），
-    # 改 macos-15-intel 并钉 Xcode 16.4
-    runs-on: macos-15-intel
+    # 改用 Intel 池 macos-26-intel（通用二进制构建不受宿主架构影响，该池分配快；
+    # macos-15-intel 排队未分配 run 52708575321）。
+    # 注：Xcode 26.6/Swift 6.3.3 全模块优化在 EarlyPerfInliner 崩溃（run 52707212334），
+    # 构建时关 WMO 绕过（见下方 SWIFT_WHOLE_MODULE_OPTIMIZATION=NO）
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       # 项目要求 Swift 6.0 / macOS 14 部署目标，需要 Xcode 16+
-      - name: Select Xcode 16.4
+      - name: Select latest stable Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "16.4"
+          xcode-version: latest-stable
 
       - name: Show toolchain versions
         run: |
@@ -45,6 +46,7 @@ jobs:
             -derivedDataPath build \
             ARCHS="arm64 x86_64" \
             ONLY_ACTIVE_ARCH=NO \
+            SWIFT_WHOLE_MODULE_OPTIMIZATION=NO \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
