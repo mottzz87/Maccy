@@ -1,6 +1,7 @@
 import AppKit
 import Defaults
 import Sauce
+import os
 
 class Clipboard {
   static let shared = Clipboard()
@@ -187,6 +188,14 @@ class Clipboard {
             break
           }
         }
+        Self.pasteLogger.info(
+          """
+          Paste target wait finished: waitedMs=\(waitedMilliseconds, privacy: .public) \
+          target=\(target.bundleIdentifier ?? "nil", privacy: .public) \
+          targetActive=\(target.isActive, privacy: .public) \
+          frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public)
+          """
+        )
         // Let the target app's key window become first responder before ⌘V.
         try? await Task.sleep(for: .milliseconds(35))
       } else {
@@ -202,23 +211,59 @@ class Clipboard {
     }
   }
 
-  // Based on https://github.com/Clipy/Clipy/blob/develop/Clipy/Sources/Services/PasteService.swift.
+  private static let pasteLogger = Logger(subsystem: "org.p0deje.Maccy", category: "Paste")
+
+  /// Posts a synthetic ⌘V to the frontmost application.
+  ///
+  /// Based on https://github.com/Clipy/Clipy/blob/develop/Clipy/Sources/Services/PasteService.swift.
+  ///
+  /// Evidence logging (ISS-442 / T-1147): every attempt records the
+  /// Accessibility trust state, the resolved key code / modifier flags,
+  /// and the frontmost app at post time, so `log show --predicate
+  /// 'subsystem == "org.p0deje.Maccy"'` proves whether the event was
+  /// actually sent and to whom. Previously nothing was logged and an
+  /// untrusted process failed silently (clipboard written, ⌘V dropped
+  /// by the system, manual ⌘V still worked).
+  ///
+  /// The event sequence mirrors a physical ⌘V — explicit Command
+  /// key-down/up around the V key — posted to the HID event tap, instead
+  /// of a flags-only V event on the session tap, which some target apps
+  /// ignore when no modifier key transition accompanies it.
+  ///
+  /// Returns `false` (and shows a visible alert, with the item already on the
+  /// clipboard) when the process is not Accessibility-trusted, instead of
+  /// silently dropping the paste.
   @MainActor
-  func paste(source: SelectionSource = .unknown) {
+  @discardableResult
+  func paste(source: SelectionSource = .unknown) -> Bool {
     // Without Accessibility / PostEvent access macOS drops the synthetic ⌘V
     // silently. Never pretend it was sent: log it and tell the user what to do
     // (the item is already on the clipboard) instead of failing quietly.
-    guard Accessibility.isTrusted else {
+    let trusted = Accessibility.isTrusted
+    let frontmost = NSWorkspace.shared.frontmostApplication
+    Self.pasteLogger.info(
+      """
+      Paste attempt: trusted=\(trusted, privacy: .public) \
+      frontmost=\(frontmost?.bundleIdentifier ?? "nil", privacy: .public) \
+      pid=\(frontmost?.processIdentifier ?? -1, privacy: .public)
+      """
+    )
+    guard trusted else {
       AutoPasteLog.logger.error(
         "pasteBlocked source=\(source.rawValue, privacy: .public) reason=accessibilityPermissionMissing axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) clipboardWritten=true"
       )
+      Self.pasteLogger.warning("Paste aborted: process is not Accessibility-trusted; ⌘V would be dropped")
       Accessibility.reportBlockedPaste()
-      return
+      return false
     }
 
     // Add flag that left/right modifier key has been pressed.
     // See https://github.com/TermiT/Flycut/pull/18 for details.
-    let cmdFlag = CGEventFlags(rawValue: UInt64(KeyChord.pasteKeyModifiers.rawValue) | 0x000008)
+    var cmdFlag = CGEventFlags(rawValue: UInt64(KeyChord.pasteKeyModifiers.rawValue) | 0x000008)
+    if !cmdFlag.contains(.maskCommand) {
+      // The paste menu item lookup must never turn ⌘V into a bare "v".
+      cmdFlag.insert(.maskCommand)
+    }
     var vCode = Sauce.shared.keyCode(for: KeyChord.pasteKey)
 
     // Force QWERTY keycode when keyboard layout switches to
@@ -233,16 +278,36 @@ class Clipboard {
     eventSource?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
                                                            state: .eventSuppressionStateSuppressionInterval)
 
+    // 55 = left Command key. Explicit modifier transitions make the
+    // synthetic sequence indistinguishable from a physical ⌘V.
+    let commandKeyCode: CGKeyCode = 55
+    let commandDown = CGEvent(keyboardEventSource: eventSource, virtualKey: commandKeyCode, keyDown: true)
     let keyVDown = CGEvent(keyboardEventSource: eventSource, virtualKey: vCode, keyDown: true)
     let keyVUp = CGEvent(keyboardEventSource: eventSource, virtualKey: vCode, keyDown: false)
+    let commandUp = CGEvent(keyboardEventSource: eventSource, virtualKey: commandKeyCode, keyDown: false)
+    commandDown?.flags = cmdFlag
     keyVDown?.flags = cmdFlag
     keyVUp?.flags = cmdFlag
-    keyVDown?.post(tap: .cgSessionEventTap)
-    keyVUp?.post(tap: .cgSessionEventTap)
+    commandUp?.flags = []
 
-    AutoPasteLog.logger.notice(
-      "pasteDispatched source=\(source.rawValue, privacy: .public) keyCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public)"
+    let events = [commandDown, keyVDown, keyVUp, commandUp]
+    guard events.allSatisfy({ $0 != nil }) else {
+      Self.pasteLogger.error("Paste aborted: failed to create CGEvents vCode=\(vCode, privacy: .public)")
+      return false
+    }
+    for event in events {
+      event?.post(tap: .cghidEventTap)
+    }
+    Self.pasteLogger.info(
+      """
+      Paste events posted: count=\(events.count, privacy: .public) \
+      vCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) tap=cghidEventTap
+      """
     )
+    AutoPasteLog.logger.notice(
+      "pasteDispatched source=\(source.rawValue, privacy: .public) keyCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public) tap=cghidEventTap"
+    )
+    return true
   }
 
   func clear() {

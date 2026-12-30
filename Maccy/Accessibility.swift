@@ -45,6 +45,31 @@ struct Accessibility {
   /// Auto-paste can work: both grants are in place.
   static var isTrusted: Bool { isAXTrusted && canPostEvents }
 
+  /// Logs the current trust state and, when a grant is missing, asks macOS to
+  /// show the Accessibility prompt (which registers this exact binary in
+  /// System Settings → Privacy & Security → Accessibility).
+  ///
+  /// Kept from ISS-442 / T-1147 (PR #11) so callers can get the trust state in
+  /// one call while the logging and prompting stay in this single place.
+  @discardableResult
+  static func check() -> Bool {
+    let trusted = isTrusted
+    AutoPasteLog.logger.notice(
+      "Accessibility trust check: axTrusted=\(isAXTrusted, privacy: .public) postEventAccess=\(canPostEvents, privacy: .public) trusted=\(trusted, privacy: .public)"
+    )
+    guard !trusted else {
+      return true
+    }
+    if !isAXTrusted {
+      _ = requestAccess()
+    } else {
+      AutoPasteLog.logger.warning(
+        "Accessibility ticked but post-event access missing; relaunch Maccy after ticking it"
+      )
+    }
+    return isTrusted
+  }
+
   /// System Settings → Privacy & Security → Accessibility.
   static let settingsURLString =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
