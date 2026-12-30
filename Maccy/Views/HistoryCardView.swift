@@ -354,7 +354,7 @@ struct HistoryCardView: View {
   private static let fullDateFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.dateStyle = .medium
-    formatter.timeStyle = .standard
+    formatter.timeStyle = .medium
     return formatter
   }()
   private static let bodyCharacterLimit = 600
