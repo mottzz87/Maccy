@@ -48,6 +48,7 @@ jobs:
             ONLY_ACTIVE_ARCH=NO \
             SWIFT_WHOLE_MODULE_OPTIMIZATION=NO \
             SWIFT_COMPILATION_MODE=incremental \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
