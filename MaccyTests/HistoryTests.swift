@@ -507,6 +507,81 @@ extension SharedStateTests {
       )
     }
 
+    @Test("Retention slider mapping and expiry")
+    func retentionExpiry() {
+      #expect(HistoryRetention.allCases.map(\.sliderIndex) == [0, 1, 2, 3, 4])
+      #expect(HistoryRetention.fromSliderIndex(0) == .day)
+      #expect(HistoryRetention.fromSliderIndex(4) == .unlimited)
+      #expect(HistoryRetention.fromSliderIndex(99) == .unlimited)
+      #expect(HistoryRetention.fromSliderIndex(-1) == .day)
+
+      let now = Date.now
+      #expect(HistoryRetention.day.isExpired(lastCopiedAt: now.addingTimeInterval(-25 * 60 * 60), now: now))
+      #expect(!HistoryRetention.day.isExpired(lastCopiedAt: now.addingTimeInterval(-23 * 60 * 60), now: now))
+      #expect(!HistoryRetention.week.isExpired(lastCopiedAt: now.addingTimeInterval(-6 * 24 * 60 * 60), now: now))
+      #expect(!HistoryRetention.unlimited.isExpired(lastCopiedAt: .distantPast, now: now))
+    }
+
+    @Test("Pruning expired items keeps pinned and fresh items")
+    func pruneExpiredItems() {
+      let savedRetention = Defaults[.historyRetention]
+      defer { Defaults[.historyRetention] = savedRetention }
+      Defaults[.historyRetention] = .unlimited
+
+      let old = historyItem("old")
+      old.lastCopiedAt = Date.now.addingTimeInterval(-2 * 24 * 60 * 60)
+      history.add(old)
+
+      let pinnedOld = historyItem("pinned-old")
+      pinnedOld.lastCopiedAt = Date.now.addingTimeInterval(-2 * 24 * 60 * 60)
+      let pinnedDecorator = history.add(pinnedOld)
+      history.togglePin(pinnedDecorator)
+
+      let fresh = history.add(historyItem("fresh"))
+
+      Defaults[.historyRetention] = .day
+      history.pruneExpiredItems()
+
+      #expect(history.items.toArray() == [fresh, pinnedDecorator])
+    }
+
+    @Test("Quick Paste and plain text modifiers are configurable")
+    func configurableModifiers() {
+      let savedPasteByDefault = Defaults[.pasteByDefault]
+      let savedRemoveFormatting = Defaults[.removeFormattingByDefault]
+      let savedQuickPaste = Defaults[.quickPasteModifier]
+      let savedPlainText = Defaults[.plainTextModifier]
+      defer {
+        Defaults[.pasteByDefault] = savedPasteByDefault
+        Defaults[.removeFormattingByDefault] = savedRemoveFormatting
+        Defaults[.quickPasteModifier] = savedQuickPaste
+        Defaults[.plainTextModifier] = savedPlainText
+      }
+      Defaults[.pasteByDefault] = false
+      Defaults[.removeFormattingByDefault] = false
+
+      // Defaults preserve the original mapping.
+      Defaults[.quickPasteModifier] = .command
+      Defaults[.plainTextModifier] = .shift
+      #expect(HistoryItemAction([.command]) == .copy)
+      #expect(HistoryItemAction([.option]) == .paste)
+      #expect(HistoryItemAction([.option, .shift]) == .pasteWithoutFormatting)
+      #expect(HistoryItemAction.copy.modifierFlags == [.command])
+      #expect(HistoryItemAction.pasteWithoutFormatting.modifierFlags == [.option, .shift])
+
+      // Swapping Quick Paste to Option swaps copy/paste bases.
+      Defaults[.quickPasteModifier] = .option
+      #expect(HistoryItemAction([.option]) == .copy)
+      #expect(HistoryItemAction([.command]) == .paste)
+      #expect(HistoryItemAction([.command, .shift]) == .pasteWithoutFormatting)
+
+      // Plain text modifier can be Control instead of Shift.
+      Defaults[.quickPasteModifier] = .command
+      Defaults[.plainTextModifier] = .control
+      #expect(HistoryItemAction([.option, .control]) == .pasteWithoutFormatting)
+      #expect(HistoryItemAction([.option, .shift]) == .unknown)
+    }
+
     private func historyItem(_ value: String, persisted: Bool = true) -> HistoryItem {
       let contents = [
         HistoryItemContent(

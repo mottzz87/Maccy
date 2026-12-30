@@ -21,3 +21,9 @@
 "Mixed" = "混合";
 "RemoveTrackingParameters" = "移除 URL 中的追踪参数";
 "NotificationsAndSounds" = "通知和声音 􀱁";
+"NextCategory" = "下一个剪贴夹：";
+"NextCategoryTooltip" = "托盘打开时切换到下一个分类。\n默认：⌃Tab。";
+"PreviousCategory" = "上一个剪贴夹：";
+"PreviousCategoryTooltip" = "托盘打开时切换到上一个分类。\n默认：⌃⇧Tab。";
+"QuickPaste" = "Quick Paste：";
+"PlainTextModifier" = "纯文本修饰键：";

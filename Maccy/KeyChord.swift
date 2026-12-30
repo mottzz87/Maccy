@@ -20,6 +20,16 @@ enum KeyChord: CaseIterable {
   static var previewKey: Key? { Sauce.shared.key(shortcut: .togglePreview) }
   static var previewModifiers: NSEvent.ModifierFlags? { KeyboardShortcuts.Shortcut(name: .togglePreview)?.modifiers }
 
+  static var nextCategoryKey: Key? { Sauce.shared.key(shortcut: .nextCategory) }
+  static var nextCategoryModifiers: NSEvent.ModifierFlags? {
+    KeyboardShortcuts.Shortcut(name: .nextCategory)?.modifiers
+  }
+
+  static var previousCategoryKey: Key? { Sauce.shared.key(shortcut: .previousCategory) }
+  static var previousCategoryModifiers: NSEvent.ModifierFlags? {
+    KeyboardShortcuts.Shortcut(name: .previousCategory)?.modifiers
+  }
+
   case clearHistory
   case clearHistoryAll
   case clearSearch
@@ -40,6 +50,8 @@ enum KeyChord: CaseIterable {
   case selectCurrentItem
   case close
   case togglePreview
+  case nextCategory
+  case previousCategory
   case unknown
 
   init(_ event: NSEvent?) {
@@ -127,6 +139,10 @@ enum KeyChord: CaseIterable {
       self = .close
     case (KeyChord.previewKey, KeyChord.previewModifiers):
       self = .togglePreview
+    case (KeyChord.nextCategoryKey, KeyChord.nextCategoryModifiers):
+      self = .nextCategory
+    case (KeyChord.previousCategoryKey, KeyChord.previousCategoryModifiers):
+      self = .previousCategory
     case (_, _) where !modifierFlags.isDisjoint(with: [.command, .control, .option]):
       self = .ignored
     default:

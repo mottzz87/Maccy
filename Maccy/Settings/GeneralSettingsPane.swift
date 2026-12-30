@@ -10,6 +10,8 @@ struct GeneralSettingsPane: View {
   )
 
   @Default(.searchMode) private var searchMode
+  @Default(.quickPasteModifier) private var quickPasteModifier
+  @Default(.plainTextModifier) private var plainTextModifier
 
   @State private var copyModifier = HistoryItemAction.copy.modifierFlags.description
   @State private var pasteModifier = HistoryItemAction.paste.modifierFlags.description
@@ -66,6 +68,20 @@ struct GeneralSettingsPane: View {
           .accessibilityLabel(Text("ShowPreview", tableName: "GeneralSettings"))
       }
 
+      Settings.Section(label: { Text("NextCategory", tableName: "GeneralSettings") }) {
+        KeyboardShortcuts.Recorder(for: .nextCategory)
+          .help(Text("NextCategoryTooltip", tableName: "GeneralSettings"))
+          .accessibilityLabel(Text("NextCategory", tableName: "GeneralSettings"))
+      }
+      Settings.Section(
+        bottomDivider: true,
+        label: { Text("PreviousCategory", tableName: "GeneralSettings") }
+      ) {
+        KeyboardShortcuts.Recorder(for: .previousCategory)
+          .help(Text("PreviousCategoryTooltip", tableName: "GeneralSettings"))
+          .accessibilityLabel(Text("PreviousCategory", tableName: "GeneralSettings"))
+      }
+
       Settings.Section(
         bottomDivider: true,
         label: { Text("Search", tableName: "GeneralSettings") }
@@ -96,6 +112,36 @@ struct GeneralSettingsPane: View {
         .onChange(refreshModifiers)
         .fixedSize()
 
+        HStack {
+          Text("QuickPaste", tableName: "GeneralSettings")
+          Picker("", selection: $quickPasteModifier) {
+            ForEach(ShortcutModifier.quickPasteChoices) { modifier in
+              Text("\(modifier.flags.description)1…9").tag(modifier)
+            }
+          }
+          .labelsHidden()
+          .frame(width: 90, alignment: .leading)
+          .accessibilityLabel(Text("QuickPaste", tableName: "GeneralSettings"))
+          .onChange(of: quickPasteModifier) { _, _ in
+            normalizeModifiers()
+          }
+        }
+
+        HStack {
+          Text("PlainTextModifier", tableName: "GeneralSettings")
+          Picker("", selection: $plainTextModifier) {
+            ForEach(ShortcutModifier.plainTextChoices) { modifier in
+              Text(modifier.flags.description).tag(modifier)
+            }
+          }
+          .labelsHidden()
+          .frame(width: 90, alignment: .leading)
+          .accessibilityLabel(Text("PlainTextModifier", tableName: "GeneralSettings"))
+          .onChange(of: plainTextModifier) { _, _ in
+            normalizeModifiers()
+          }
+        }
+
         Text(String(
           format: NSLocalizedString("Modifiers", tableName: "GeneralSettings", comment: ""),
           copyModifier, pasteModifier, pasteWithoutFormatting
@@ -115,7 +161,21 @@ struct GeneralSettingsPane: View {
     }
   }
 
+  private func normalizeModifiers() {
+    // Control cannot be both the Quick Paste modifier and the extra
+    // plain-text modifier, or the plain-text combination collapses
+    // into the base shortcut.
+    if quickPasteModifier == .control, plainTextModifier == .control {
+      plainTextModifier = .shift
+    }
+    refreshModifierDescriptions()
+  }
+
   private func refreshModifiers(_ sender: Sendable) {
+    refreshModifierDescriptions()
+  }
+
+  private func refreshModifierDescriptions() {
     copyModifier = HistoryItemAction.copy.modifierFlags.description
     pasteModifier = HistoryItemAction.paste.modifierFlags.description
     pasteWithoutFormatting = HistoryItemAction.pasteWithoutFormatting.modifierFlags.description

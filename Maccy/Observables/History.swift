@@ -125,6 +125,24 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
 
     Task {
+      for await _ in Defaults.updates(.quickPasteModifier, initial: false) {
+        updateShortcuts()
+      }
+    }
+
+    Task {
+      for await _ in Defaults.updates(.plainTextModifier, initial: false) {
+        updateShortcuts()
+      }
+    }
+
+    Task {
+      for await _ in Defaults.updates(.historyRetention, initial: false) {
+        await pruneExpiredItems()
+      }
+    }
+
+    Task {
       for await _ in Defaults.updates(.sortBy, initial: false) {
         try? await load()
       }
@@ -165,6 +183,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
 
     limitHistorySize(to: Defaults[.size])
+    pruneExpiredItems()
 
     updateShortcuts()
     // Ensure that panel size is proper *after* loading all items.
@@ -178,6 +197,19 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     if allUnpinnedItems.count >= maxSize {
       allUnpinnedItems[maxSize...].forEach(delete)
     }
+  }
+
+  /// Deletes unpinned items older than the configured retention
+  /// (Paste-style day/week/month/year). Pinned items never expire.
+  @MainActor
+  func pruneExpiredItems(now: Date = .now) {
+    let retention = Defaults[.historyRetention]
+    guard retention.maxAge != nil else { return }
+
+    let expired = allUnpinnedItems.filter {
+      retention.isExpired(lastCopiedAt: $0.item.lastCopiedAt, now: now)
+    }
+    expired.forEach(delete)
   }
 
   @MainActor
@@ -227,6 +259,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     // Remove exceeding items. Do this after the item is added to avoid removing something
     // if a duplicate was found as then the size already stayed the same.
+    pruneExpiredItems()
     limitHistorySize(to: item.pin == nil ? Defaults[.size] - 1 : Defaults[.size])
 
     sessionLog[Clipboard.shared.changeCount] = item

@@ -69,6 +69,17 @@ nonisolated extension Defaults.Keys {
   static let showSpecialSymbols = Key<Bool>("showSpecialSymbols", default: true, suite: preferencesSuite)
   static let showTitle = Key<Bool>("showTitle", default: true, suite: preferencesSuite)
   static let size = Key<Int>("historySize", default: 200, suite: preferencesSuite)
+  // Default is unlimited so upgrading never deletes existing history;
+  // the count cap above still applies.
+  static let historyRetention = Key<HistoryRetention>(
+    "historyRetention", default: .unlimited, suite: preferencesSuite
+  )
+  static let quickPasteModifier = Key<ShortcutModifier>(
+    "quickPasteModifier", default: .command, suite: preferencesSuite
+  )
+  static let plainTextModifier = Key<ShortcutModifier>(
+    "plainTextModifier", default: .shift, suite: preferencesSuite
+  )
   static let sortBy = Key<Sorter.By>("sortBy", default: .lastCopiedAt, suite: preferencesSuite)
   static let suppressClearAlert = Key<Bool>("suppressClearAlert", default: false, suite: preferencesSuite)
   static let windowSize = Key<NSSize>("windowSize", default: NSSize(width: 450, height: 800), suite: preferencesSuite)
