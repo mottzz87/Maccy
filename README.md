@@ -172,3 +172,21 @@ Also, I wanted to learn Swift and get acquainted with macOS application developm
 ## License
 
 [MIT](./LICENSE)
+
+## 自动打包下载（本 fork）
+
+本 fork 配有 GitHub Actions 自动打包（`.github/workflows/build.yml`）：push 到 `master`、打 `v*` tag 或手动触发时，都会在 macOS runner 上构建 Release 版 `Maccy.app` 并打成 zip。
+
+下载方法：
+
+- **Actions artifact**：打开仓库的 Actions 页，点开最近一次成功的 “Build Maccy” 运行，在页面底部 Artifacts 区下载 `Maccy-macOS-<版本号>`，解压得到 `Maccy-<版本号>.zip`，再解压即得 `Maccy.app`。
+- **Release**（打了 `v*` tag 时）：在仓库 Releases 页下载对应版本的 `Maccy-<tag>.zip`，解压即得 `Maccy.app`。
+
+把 `Maccy.app` 拖到「应用程序」文件夹即可使用。要求 macOS 14 或更高版本（通用二进制，Apple Silicon 与 Intel 均可）。
+
+首次打开绕过 Gatekeeper：本构建为 **ad-hoc 签名、未经 Apple 公证**，首次打开会被 Gatekeeper 拦截，二选一处理：
+
+1. 在 Finder 里右键（或按住 Control 点击）`Maccy.app`，选「打开」，在弹窗里再点「打开」；
+2. 或在终端执行：`xattr -dr com.apple.quarantine /Applications/Maccy.app`，然后正常双击打开。
+
+之后即可正常启动，不需要重复上述步骤。
