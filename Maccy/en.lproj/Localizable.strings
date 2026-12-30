@@ -53,3 +53,7 @@
 "card_hint_pin" = "⌘P Pin";
 "card_hint_preview" = "Space Preview";
 "card_hint_esc" = "Esc Close";
+"card_first_copy_format" = "First %@";
+"card_last_copy_format" = "Last %@";
+"menu_pause_monitoring" = "Pause Monitoring";
+"menu_resume_monitoring" = "Resume Monitoring";

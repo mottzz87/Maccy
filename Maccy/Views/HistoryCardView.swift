@@ -346,9 +346,12 @@ struct HistoryCardView: View {
 
   @State private var isHovering = false
 
-  private static let relativeFormatter: RelativeDateTimeFormatter = {
-    let formatter = RelativeDateTimeFormatter()
-    formatter.unitsStyle = .abbreviated
+  /// Static absolute timestamp formatter for card metadata. It only consumes the
+  /// item's stored dates (never `Date()`), so card text is rendered once and is
+  /// never refreshed by a timer (ISS-432 / T-1133).
+  private static let cardDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.setLocalizedDateFormatFromTemplate("MdHm")
     return formatter
   }()
   private static let fullDateFormatter: DateFormatter = {
@@ -363,18 +366,22 @@ struct HistoryCardView: View {
     CardClassifier.classify(item)
   }
 
-  private var relativeTime: String {
-    Self.relativeFormatter.localizedString(for: item.item.lastCopiedAt, relativeTo: Date())
+  /// Static "first copied" timestamp, formatted from the stored date only.
+  private var firstCopyText: String {
+    Self.cardDateFormatter.string(from: item.item.firstCopiedAt)
   }
 
-  /// Compact absolute time for the last copy: today shows time only (e.g. `19:32`),
-  /// older items add the month/day (e.g. `12/30 19:32`).
-  private var compactLastCopyText: String {
-    let date = item.item.lastCopiedAt
-    if Calendar.current.isDateInToday(date) {
-      return date.formatted(.dateTime.hour().minute())
-    }
-    return date.formatted(.dateTime.month().day().hour().minute())
+  /// Static "last copied" timestamp, formatted from the stored date only.
+  private var lastCopyText: String {
+    Self.cardDateFormatter.string(from: item.item.lastCopiedAt)
+  }
+
+  private var firstCopyTextLabeled: String {
+    String(format: NSLocalizedString("card_first_copy_format", comment: ""), firstCopyText)
+  }
+
+  private var lastCopyTextLabeled: String {
+    String(format: NSLocalizedString("card_last_copy_format", comment: ""), lastCopyText)
   }
 
   private var copiesText: String {
@@ -508,11 +515,12 @@ struct HistoryCardView: View {
     }
   }
 
-  /// Copy count, time and size summary exposed to VoiceOver alongside the title.
+  /// Copy count, first/last copy time and size summary exposed to VoiceOver.
   private func accessibilityMetaText(kind: CardKind) -> String {
     let parts = [
+      firstCopyTextLabeled,
+      lastCopyTextLabeled,
       copiesText,
-      compactLastCopyText,
       footerCountText(kind: kind)
     ]
     return parts.joined(separator: ", ")
@@ -549,7 +557,7 @@ struct HistoryCardView: View {
             .lineLimit(1)
             .truncationMode(.tail)
           Spacer(minLength: 4)
-          Text(verbatim: relativeTime)
+          Text(verbatim: lastCopyText)
             .font(.system(size: 10.5, weight: .medium))
             .monospacedDigit()
             .opacity(0.9)
@@ -700,18 +708,10 @@ struct HistoryCardView: View {
           .font(.system(size: 9.5, weight: .medium))
           .foregroundStyle(DockPalette.fgMuted(colorScheme))
           .accessibilityHidden(true)
-        Text(verbatim: relativeTime)
-          .font(.system(size: 10.5))
-          .foregroundStyle(DockPalette.fgSecondary(colorScheme))
-          .lineLimit(1)
-          .fixedSize(horizontal: true, vertical: false)
-        Text(verbatim: "·")
-          .font(.system(size: 10.5))
-          .foregroundStyle(DockPalette.fgMuted(colorScheme))
-        Text(verbatim: compactLastCopyText)
+        Text(verbatim: firstCopyTextLabeled)
           .font(.system(size: 10.5))
           .monospacedDigit()
-          .foregroundStyle(DockPalette.fgMuted(colorScheme))
+          .foregroundStyle(DockPalette.fgSecondary(colorScheme))
           .lineLimit(1)
           .truncationMode(.tail)
         Spacer(minLength: 2)

@@ -60,3 +60,7 @@
 "card_hint_pin" = "⌘P 置顶";
 "card_hint_preview" = "Space 预览";
 "card_hint_esc" = "Esc 关闭";
+"card_first_copy_format" = "首次 %@";
+"card_last_copy_format" = "上次 %@";
+"menu_pause_monitoring" = "暂停监听";
+"menu_resume_monitoring" = "恢复监听";

@@ -42,10 +42,7 @@ class Popup {
   static let dockDefaultHeight: CGFloat = 312
   static let dockMinimumHeight: CGFloat = 280
   static let dockMaximumHeight: CGFloat = 360
-  static let dockMaximumWidth: CGFloat = 1_400
   static let dockMinimumWidth: CGFloat = 720
-  /// Horizontal breathing room kept on both sides of the dock when it spans the screen.
-  static let dockSideMargin: CGFloat = 24
   static let cardWidth: CGFloat = 256
   static let cardHeight: CGFloat = 224
   static let cardHeaderHeight: CGFloat = 46
@@ -54,13 +51,17 @@ class Popup {
   static let cardCornerRadius: CGFloat = 16
   static let cardSpacing: CGFloat = 12
   static let cardSelectedLift: CGFloat = 5
+  /// Card strip metrics shared by the card row, the loading skeleton and the
+  /// empty / no-match placeholder so all three occupy exactly one card row
+  /// (ISS-432 / T-1133: the dock height must not change when the list empties).
+  static let cardStripTopPadding: CGFloat = cardSelectedLift + 2
+  static let cardStripBottomPadding: CGFloat = 10
+  static let cardStripHeight: CGFloat = cardHeight + cardStripTopPadding + cardStripBottomPadding
 
-  /// Bottom-docked width: the card strip owns the whole dock now that the right
-  /// preview sidebar is disabled (ISS-427 / T-1125). Spans the screen minus a
-  /// small side margin on each edge, capped at a comfortable wide dock.
+  /// Bottom-docked width: the dock spans the full width of the screen's visible
+  /// frame (ISS-432 / T-1133). No side margin or upper cap.
   static func dockWidth(forScreenWidth screenWidth: CGFloat) -> CGFloat {
-    let available = max(screenWidth - dockSideMargin * 2, min(screenWidth, dockMinimumWidth))
-    return min(available, min(screenWidth, dockMaximumWidth))
+    max(screenWidth, 1)
   }
 
   var needsResize = false
@@ -71,8 +72,10 @@ class Popup {
   var footerHeight: CGFloat = 0
 
   var minimumHeight: CGFloat {
-    // Reserve space for the card strip; the dock is at least 280pt tall.
-    return max(suitableHeight(for: 3 * Popup.itemHeight), Popup.dockMinimumHeight)
+    // Always reserve a full card row: the empty state, the loading skeleton and
+    // a search with no matches must keep the same dock height as a full row of
+    // cards (ISS-432 / T-1133).
+    return max(suitableHeight(for: Popup.cardStripHeight), Popup.dockMinimumHeight)
   }
 
   private var eventsMonitor: Any?
@@ -88,7 +91,7 @@ class Popup {
   /// One-time geometry migration to the bottom card dock. Rewrites only the UI
   /// window-size preference; history data is untouched.
   private static func migrateWindowSizeToDock() {
-    let screenWidth = (NSScreen.forPopup ?? NSScreen.main)?.visibleFrame.width ?? dockMaximumWidth
+    let screenWidth = (NSScreen.forPopup ?? NSScreen.main)?.visibleFrame.width ?? dockMinimumWidth
     let width = dockWidth(forScreenWidth: screenWidth)
     var size = Defaults[.windowSize]
     if abs(size.width - width) > 1 || size.height < dockMinimumHeight || size.height > dockMaximumHeight {
@@ -134,14 +137,10 @@ class Popup {
   }
 
   func preferredHeight(for newHeight: CGFloat) -> CGFloat {
-    var height = newHeight
-
-    var minHeight = self.minimumHeight
-    minHeight = max(headerHeight + Self.verticalPadding, minHeight)
-
-    height = max(height, minHeight)
-    height = min(height, Defaults[.windowSize].height)
-    return height
+    let minHeight = max(headerHeight + Self.verticalPadding, self.minimumHeight)
+    let maxHeight = max(Defaults[.windowSize].height, minHeight)
+    let height = max(newHeight, minHeight)
+    return min(height, maxHeight)
   }
 
   private func suitableHeight(for historyListHeight: CGFloat) -> CGFloat {
@@ -149,7 +148,10 @@ class Popup {
   }
 
   func resize(height: CGFloat) {
-    self.height = suitableHeight(for: height)
+    // Never let an empty list (or a transient zero geometry while the panel is
+    // closed) shrink the dock below one full card row.
+    let contentHeight = max(height, Popup.cardStripHeight)
+    self.height = suitableHeight(for: contentHeight)
     AppState.shared.appDelegate?.panel.verticallyResize(to: preferredHeight(for: self.height))
     needsResize = false
   }

@@ -12,6 +12,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     statusItem.behavior = .removalAllowed
     statusItem.button?.action = #selector(performStatusItemClick)
+    // Receive right clicks as well so the status item can show a context menu
+    // while a normal left click keeps toggling the dock (ISS-432 / T-1133).
+    _ = statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     statusItem.button?.image = Defaults[.menuIcon].image
     statusItem.button?.imagePosition = .imageLeft
     statusItem.button?.target = self
@@ -184,9 +187,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc
   private func performStatusItemClick() {
-    let modifierFlags = (NSApp.currentEvent?.modifierFlags ?? [])
+    let event = NSApp.currentEvent
+    let modifierFlags = (event?.modifierFlags ?? [])
       .union(NSEvent.modifierFlags)
       .intersection(.deviceIndependentFlagsMask)
+
+    // Right click or Control-click opens the action menu.
+    if event?.type == .rightMouseUp || (event?.type == .leftMouseUp && modifierFlags.contains(.control)) {
+      showStatusItemMenu()
+      return
+    }
 
     if modifierFlags.contains(.option) {
       Defaults[.ignoreEvents].toggle()
@@ -199,6 +209,99 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     panel.toggle(height: AppState.shared.popup.height, at: .statusItem)
+  }
+
+  // MARK: - Status item right-click menu
+
+  /// Pops up the action menu for the status item. Every action is delegated to
+  /// the existing footer items (clear / clear all / preferences / about / quit)
+  /// so the menu and the dock footer behave identically.
+  private func showStatusItemMenu() {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+
+    addMenuItem(to: menu, title: NSLocalizedString("clear", comment: ""), action: #selector(menuClear))
+    addMenuItem(to: menu, title: NSLocalizedString("clear_all", comment: ""), action: #selector(menuClearAll))
+    menu.addItem(.separator())
+
+    let paused = Defaults[.ignoreEvents]
+    let monitoringTitle = paused
+      ? NSLocalizedString("menu_resume_monitoring", comment: "")
+      : NSLocalizedString("menu_pause_monitoring", comment: "")
+    addMenuItem(to: menu, title: monitoringTitle, action: #selector(menuToggleMonitoring))
+    menu.addItem(.separator())
+
+    addMenuItem(to: menu, title: NSLocalizedString("preferences", comment: ""), action: #selector(menuPreferences))
+    addMenuItem(to: menu, title: NSLocalizedString("about", comment: ""), action: #selector(menuAbout))
+    menu.addItem(.separator())
+    addMenuItem(to: menu, title: NSLocalizedString("quit", comment: ""), action: #selector(menuQuit))
+
+    guard let button = statusItem.button else { return }
+    _ = menu.popUp(
+      positioning: nil,
+      at: NSPoint(x: 0, y: button.bounds.height + 4),
+      in: button
+    )
+  }
+
+  private func addMenuItem(to menu: NSMenu, title: String, action: Selector) {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+    item.target = self
+    menu.addItem(item)
+  }
+
+  /// Looks up the footer item that owns the action, keyed by its title key.
+  private func footerItem(named title: String) -> FooterItem? {
+    AppState.shared.footer.items.first { $0.title == title }
+  }
+
+  @objc
+  private func menuClear() {
+    clearHistoryWithConfirmation(title: "clear")
+  }
+
+  @objc
+  private func menuClearAll() {
+    clearHistoryWithConfirmation(title: "clear_all")
+  }
+
+  @objc
+  private func menuPreferences() {
+    footerItem(named: "preferences")?.action()
+  }
+
+  @objc
+  private func menuAbout() {
+    footerItem(named: "about")?.action()
+  }
+
+  @objc
+  private func menuQuit() {
+    footerItem(named: "quit")?.action()
+  }
+
+  @objc
+  private func menuToggleMonitoring() {
+    Defaults[.ignoreEvents].toggle()
+  }
+
+  /// Runs a destructive footer action, asking for confirmation unless the user
+  /// already suppressed the clear alert.
+  private func clearHistoryWithConfirmation(title: String) {
+    guard let item = footerItem(named: title) else { return }
+
+    if item.confirmation != nil, !Defaults[.suppressClearAlert] {
+      let alert = NSAlert()
+      alert.alertStyle = .warning
+      alert.messageText = NSLocalizedString("clear_alert_message", comment: "")
+      alert.informativeText = NSLocalizedString("clear_alert_comment", comment: "")
+      alert.addButton(withTitle: NSLocalizedString("clear_alert_confirm", comment: ""))
+      alert.addButton(withTitle: NSLocalizedString("clear_alert_cancel", comment: ""))
+      NSApp.activate(ignoringOtherApps: true)
+      guard alert.runModal() == .alertFirstButtonReturn else { return }
+    }
+
+    item.action()
   }
 
   private func synchronizeMenuIconText() {

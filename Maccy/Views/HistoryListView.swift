@@ -56,11 +56,15 @@ struct HistoryListView: View {
               }
             }
             .padding(.horizontal, 18)
-            .padding(.top, Popup.cardSelectedLift + 2)
-            .padding(.bottom, 10)
+            .padding(.top, Popup.cardStripTopPadding)
+            .padding(.bottom, Popup.cardStripBottomPadding)
           }
         }
         .frame(maxWidth: .infinity)
+        // Pin every state (card row, skeleton row, empty / no-match) to the same
+        // card-strip height so the dock never collapses when the list empties
+        // (ISS-432 / T-1133).
+        .frame(height: Popup.cardStripHeight, alignment: .top)
         .background {
           GeometryReader { geo in
             Color.clear
@@ -138,8 +142,8 @@ struct HistoryListView: View {
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 18)
-    .padding(.top, Popup.cardSelectedLift + 2)
-    .padding(.bottom, 10)
+    .padding(.top, Popup.cardStripTopPadding)
+    .padding(.bottom, Popup.cardStripBottomPadding)
     .containerRelativeFrame(.horizontal, alignment: .leading)
   }
 
@@ -166,8 +170,8 @@ struct HistoryListView: View {
     }
     .frame(maxWidth: .infinity)
     .frame(height: Popup.cardHeight)
-    .padding(.top, Popup.cardSelectedLift + 2)
-    .padding(.bottom, 10)
+    .padding(.top, Popup.cardStripTopPadding)
+    .padding(.bottom, Popup.cardStripBottomPadding)
     .containerRelativeFrame(.horizontal)
   }
 
