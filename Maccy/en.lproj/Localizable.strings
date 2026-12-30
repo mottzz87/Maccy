@@ -39,6 +39,9 @@
 "card_scope_matches_format" = "All matches · %d";
 "card_chars_format" = "%d chars";
 "card_files_format" = "%d files";
+"card_copies_format" = "×%d";
+"card_copy_tooltip_single_format" = "Copied: %@\nCopied %d times";
+"card_copy_tooltip_first_last_format" = "First copied: %@\nLast copied: %@\nCopied %d times";
 "card_secret_note" = "Masked for privacy · hover to reveal";
 "card_empty_no_match" = "No matching clipboard cards";
 "card_empty_reset" = "Back to clipboard";

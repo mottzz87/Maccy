@@ -18,37 +18,31 @@ struct ContentView: View {
 
       KeyHandlingView(searchQuery: $appState.history.searchQuery, searchFocused: $searchFocused) {
         VStack(spacing: 0) {
-          SlideoutView(controller: appState.preview) {
-            HeaderView(
-              controller: appState.preview,
+          HeaderView(searchFocused: $searchFocused)
+
+          VStack(alignment: .leading, spacing: 0) {
+            HistoryListView(
+              searchQuery: $appState.history.searchQuery,
               searchFocused: $searchFocused
             )
 
-            VStack(alignment: .leading, spacing: 0) {
-              HistoryListView(
-                searchQuery: $appState.history.searchQuery,
-                searchFocused: $searchFocused
-              )
-
-              FooterView(footer: appState.footer)
-            }
-            .animation(.default.speed(3), value: appState.history.items)
-            .animation(
-              .default.speed(3),
-              value: appState.history.pasteStack?.id
-            )
-            .onAppear {
-              searchFocused = true
-            }
-            .onMouseMove {
-              appState.navigator.isKeyboardNavigating = false
-            }
-          } slideout: {
-            SlideoutContentView()
+            FooterView(footer: appState.footer)
           }
-          .frame(minHeight: 0)
-          .layoutPriority(1)
+          .animation(.default.speed(3), value: appState.history.items)
+          .animation(
+            .default.speed(3),
+            value: appState.history.pasteStack?.id
+          )
+          .onAppear {
+            searchFocused = true
+          }
+          .onMouseMove {
+            appState.navigator.isKeyboardNavigating = false
+          }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minHeight: 0)
+        .layoutPriority(1)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .task {

@@ -111,13 +111,9 @@ struct HistoryListView: View {
               ?? appState.history.firstUnpinnedItem
               ?? appState.history.firstPinnedItem
             appState.navigator.select(item: firstCard)
-            appState.preview.enableAutoOpen()
-            appState.preview.resetAutoOpenSuppression()
-            appState.preview.startAutoOpen()
           } else {
             modifierFlags.flags = []
             appState.navigator.isKeyboardNavigating = true
-            appState.preview.cancelAutoOpen()
           }
         }
         .onChange(of: searchQuery) { _, newValue in

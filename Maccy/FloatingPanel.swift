@@ -102,9 +102,10 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     let finalHeight = max(min(height, size.height), miniumHeight)
     setContentSize(NSSize(width: finalWidth, height: finalHeight))
     if let visibleFrame {
-      // Paste-style dock: pinned to the bottom edge of the screen, left-aligned
-      // so the preview sidebar can slide out into the remaining space on the right.
-      setFrameOrigin(NSPoint(x: visibleFrame.minX, y: visibleFrame.minY))
+      // Paste-style dock: pinned to the bottom edge of the screen and centered
+      // horizontally; the card strip owns the full dock width (no preview sidebar).
+      let originX = visibleFrame.midX - finalWidth / 2
+      setFrameOrigin(NSPoint(x: originX, y: visibleFrame.minY))
     } else {
       setFrameOrigin(popupPosition.origin(size: frame.size, statusBarButton: statusBarButton))
     }
@@ -145,8 +146,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
 
   func saveWindowPosition() {
     if let screenFrame = screen?.visibleFrame {
-      // Only store the size of the window without the preview
-      let width = AppState.shared.preview.contentWidth
+      let width = frame.width
 
       let anchorX = frame.minX + width / 2 - screenFrame.minX
       let anchorY = frame.maxY - screenFrame.minY
@@ -160,39 +160,11 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-    let preview = AppState.shared.preview
-
-    if inLiveResize && preview.resizingMode == .none {
-      let screenPoint = NSEvent.mouseLocation
-      let windowPoint = convertPoint(fromScreen: screenPoint)
-      let location: SlideoutPlacement = windowPoint.x <= frame.width / 2 ? .left : .right
-      if (location == preview.placement) && preview.state == .open {
-        preview.startResize(mode: .slideout)
-      } else {
-        preview.startResize(mode: .content)
-      }
-    }
-
     var finalFrameSize = frameSize
-    var minContent = preview.minimumContentWidth
-    var minPreview = 0.0
-
-    if inLiveResize && preview.resizingMode != .none {
-      if preview.resizingMode == .content && preview.state == .open {
-        minPreview = preview.slideoutWidth
-      }
-      if preview.resizingMode == .slideout {
-        minPreview = preview.minimumSlideoutWidth
-        minContent = preview.contentWidth
-      }
-    }
-    finalFrameSize.width = max(finalFrameSize.width, minContent + minPreview)
+    finalFrameSize.width = max(finalFrameSize.width, Popup.dockMinimumWidth)
 
     if !AppState.shared.preview.state.isAnimating {
-      var size = frame.size
-      // Only store the size of the window without the preview
-      size.width = AppState.shared.preview.contentWidth
-      saveWindowFrame(frame: NSRect(origin: frame.origin, size: size))
+      saveWindowFrame(frame: NSRect(origin: frame.origin, size: frame.size))
     }
 
     let minimumHeight = AppState.shared.popup.minimumHeight
