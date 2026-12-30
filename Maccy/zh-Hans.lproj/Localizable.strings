@@ -64,3 +64,11 @@
 "card_last_copy_format" = "上次 %@";
 "menu_pause_monitoring" = "暂停监听";
 "menu_resume_monitoring" = "恢复监听";
+
+/* ISS-440 / T-1144: 缺少辅助功能权限、粘贴被拦截时的提示 */
+"auto_paste_blocked_title" = "Maccy 暂时无法自动粘贴：缺少「辅助功能」权限";
+"auto_paste_blocked_message" = "内容已经复制到剪贴板，请按 ⌘V 粘贴。\n\n要恢复自动粘贴，请打开 系统设置 → 隐私与安全性 → 辅助功能，勾选 Maccy。如果 Maccy 已经勾选但仍不生效，请用「−」把它移除后再重新添加。\n\n注意：此版本为 ad-hoc 签名，每次更新安装新版本后 macOS 都视为新应用，可能要求重新勾选 Maccy。";
+"auto_paste_blocked_post_event_message" = "内容已经复制到剪贴板，请按 ⌘V 粘贴。\n\nMaccy 已在 系统设置 → 隐私与安全性 → 辅助功能 中勾选，但 macOS 本次运行尚未允许它发送按键。请退出并重新打开 Maccy 后再试。";
+"auto_paste_open_settings" = "打开系统设置";
+"auto_paste_dismiss" = "知道了";
+"auto_paste_do_not_show_again" = "不再提示";

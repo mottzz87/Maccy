@@ -113,6 +113,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     migrateUserDefaults()
     disableUnusedGlobalHotkeys()
 
+    AutoPasteLog.logger.notice(
+      "launch axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) pasteByDefault=\(Defaults[.pasteByDefault], privacy: .public) version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?", privacy: .public) build=\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?", privacy: .public) bundle=\(Bundle.main.bundlePath, privacy: .public)"
+    )
+
     panel = FloatingPanel(
       contentRect: NSRect(origin: .zero, size: Defaults[.windowSize]),
       identifier: Bundle.main.bundleIdentifier ?? "org.p0deje.Maccy",
@@ -174,6 +178,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     ensureMigration(key: "2026-09-15-remove-unpersistable-contents") {
       _ = try? Storage.shared.removeUnpersistableContents()
+    }
+
+    // ISS-440 / T-1144: every build before T-1141 shipped `pasteByDefault =
+    // false`, and a value persisted by such a build survives the default change.
+    // A stored `false` from before the unified auto-paste is therefore reset
+    // once so that click, double-click and Return all paste out of the box. The
+    // toggle in Settings → General still lets the user opt out again.
+    ensureMigration(key: "2026-12-31-unified-auto-paste") {
+      if !Defaults[.pasteByDefault] {
+        Defaults[.pasteByDefault] = true
+        AutoPasteLog.logger.notice("migration: stored pasteByDefault=false from an older build reset to true")
+      }
     }
 
     // The following defaults are not used in Maccy 2.x

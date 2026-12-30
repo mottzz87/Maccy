@@ -688,6 +688,45 @@ extension SharedStateTests {
       #expect(HistoryItemAction([.option, .shift]) == .unknown)
     }
 
+    @Test("Every selection path (click, double-click, Return) resolves to the same auto-paste action")
+    func unifiedSelectionAction() {
+      let savedPasteByDefault = Defaults[.pasteByDefault]
+      let savedRemoveFormatting = Defaults[.removeFormattingByDefault]
+      let savedQuickPaste = Defaults[.quickPasteModifier]
+      let savedPlainText = Defaults[.plainTextModifier]
+      defer {
+        Defaults[.pasteByDefault] = savedPasteByDefault
+        Defaults[.removeFormattingByDefault] = savedRemoveFormatting
+        Defaults[.quickPasteModifier] = savedQuickPaste
+        Defaults[.plainTextModifier] = savedPlainText
+      }
+      Defaults[.pasteByDefault] = true
+      Defaults[.removeFormattingByDefault] = false
+      Defaults[.quickPasteModifier] = .command
+      Defaults[.plainTextModifier] = .shift
+
+      // Plain click, double-click, Return and Quick Paste (no modifier) paste.
+      #expect(History.resolveSelectionAction(for: []) == .copyAndPaste)
+      // Option is the explicit "copy only" modifier.
+      #expect(History.resolveSelectionAction(for: [.option]) == .copyOnly)
+      // Command pastes, Command+Shift strips formatting.
+      #expect(History.resolveSelectionAction(for: [.command]) == .copyAndPaste)
+      #expect(History.resolveSelectionAction(for: [.command, .shift]) == .copyAndPasteWithoutFormatting)
+      // Unknown combinations are ignored.
+      #expect(History.resolveSelectionAction(for: [.option, .shift]) == nil)
+
+      // "Paste without formatting" by default keeps pasting plain selections.
+      Defaults[.removeFormattingByDefault] = true
+      #expect(History.resolveSelectionAction(for: []) == .copyAndPasteWithoutFormatting)
+
+      // Turning "Paste automatically" off applies to every plain selection alike.
+      Defaults[.removeFormattingByDefault] = false
+      Defaults[.pasteByDefault] = false
+      #expect(History.resolveSelectionAction(for: []) == .copyOnly)
+      #expect(History.resolveSelectionAction(for: [.option]) == .copyAndPaste)
+      #expect(History.resolveSelectionAction(for: [.command]) == .copyOnly)
+    }
+
     private func historyItem(_ value: String, persisted: Bool = true) -> HistoryItem {
       let contents = [
         HistoryItemContent(

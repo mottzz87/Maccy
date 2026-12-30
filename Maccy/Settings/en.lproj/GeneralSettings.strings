@@ -26,3 +26,13 @@
 "PreviousCategoryTooltip" = "Switch to the previous category tab while the popup is open.\nDefault: ⌃⇧Tab.";
 "QuickPaste" = "Quick Paste:";
 "PlainTextModifier" = "Plain text modifier:";
+
+/* ISS-440 / T-1144: Accessibility permission row */
+"AccessibilityPermission" = "Auto-paste permission:";
+"AccessibilityGranted" = "Granted — ⌘V is pasted automatically";
+"AccessibilityGrantedDetail" = "macOS allows Maccy to send ⌘V to the app in front. After installing a new ad-hoc signed build, tick Maccy in System Settings → Privacy & Security → Accessibility again if auto-paste stops working.";
+"AccessibilityNotGranted" = "Not granted — auto-paste cannot work";
+"AccessibilityNotGrantedDetail" = "Selecting a card still copies it, but macOS drops the synthetic ⌘V until Maccy is ticked in System Settings → Privacy & Security → Accessibility. Every update replaces the app and may need to be ticked again.";
+"AccessibilityNeedsRelaunch" = "Granted, but Maccy must be relaunched";
+"AccessibilityNeedsRelaunchDetail" = "Maccy is ticked in System Settings → Privacy & Security → Accessibility, but macOS has not yet allowed it to send keystrokes in this session. Quit and reopen Maccy.";
+"AccessibilityOpenSettings" = "Open Accessibility Settings…";
