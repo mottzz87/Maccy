@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Maccy UI 改版原型 — ui-redesign</title>
+  <style>
+    :root {
+      --bg-stage: #e9eef4;
+      --bg-stage-2: #dce4ee;
+      --surface-glass: rgba(248, 250, 253, 0.80);
+      --surface-elevated: rgba(255, 255, 255, 0.68);
+      --surface-preview-block: rgba(255, 255, 255, 0.72);
+      --fg-primary: #1d222b;
+      --fg-secondary: #5c6573;
+      --fg-muted: #848e9c;
+      --border-hairline: rgba(25, 35, 50, 0.09);
+      --border-strong: rgba(25, 35, 50, 0.14);
+      --accent: #2468d6;
+      --accent-soft: rgba(36, 104, 214, 0.12);
+      --accent-fg: #ffffff;
+      --pin: #c47d14;
+      --pin-soft: rgba(214, 152, 48, 0.12);
+      --pin-border: rgba(214, 152, 48, 0.24);
+      --scope-all: #127d77;
+      --scope-all-soft: rgba(18, 125, 119, 0.13);
+      --danger: #c93b34;
+      --danger-soft: rgba(201, 59, 52, 0.11);
+      --shadow-window: 0 28px 68px rgba(18, 28, 44, 0.20), 0 4px 16px rgba(18, 28, 44, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+      --window-radius: 16px;
+      --item-radius: 10px;
+      --block-radius: 12px;
+      --pill-radius: 999px;
+      --row-height: 34px;
+      --spring: cubic-bezier(0.22, 1.22, 0.36, 1);
+      --spring-panel: cubic-bezier(0.22, 1.14, 0.36, 1);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+    }
+
+    html[data-theme="dark"] {
+      --bg-stage: #141820;
+      --bg-stage-2: #0e1218;
+      --surface-glass: rgba(34, 39, 48, 0.78);
+      --surface-elevated: rgba(255, 255, 255, 0.07);
+      --surface-preview-block: rgba(0, 0, 0, 0.26);
+      --fg-primary: #f0f3f7;
+      --fg-secondary: #a4aeba;
+      --fg-muted: #76808d;
+      --border-hairline: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --accent: #4c8ff5;
+      --accent-soft: rgba(76, 143, 245, 0.22);
+      --accent-fg: #ffffff;
+      --pin: #e2a442;
+      --pin-soft: rgba(226, 164, 66, 0.14);
+      --pin-border: rgba(226, 164, 66, 0.28);
+      --scope-all: #4ec2b8;
+      --scope-all-soft: rgba(78, 194, 184, 0.17);
+      --danger: #f06c64;
+      --danger-soft: rgba(240, 108, 100, 0.15);
+      --shadow-window: 0 32px 76px rgba(0, 0, 0, 0.56), 0 4px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      color: var(--fg-primary);
+      background:
+        radial-gradient(circle at 18% 18%, rgba(84, 134, 210, 0.14), transparent 46%),
+        radial-gradient(circle at 82% 82%, rgba(44, 148, 140, 0.11), transparent 44%),
+        linear-gradient(160deg, var(--bg-stage), var(--bg-stage-2));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 16px 40px;
+      gap: 20px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: var(--pill-radius);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-hairline);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .toolbar button {
+      border: 0;
+      background: transparent;
+      color: var(--fg-secondary);
+      font: 500 12px/1 var(--font-sans);
+      padding: 7px 11px;
+      border-radius: var(--pill-radius);
+      cursor: pointer;
+      transition: background 180ms var(--spring), color 180ms var(--spring), transform 140ms var(--spring);
+    }
+    .toolbar button:hover { color: var(--fg-primary); background: var(--accent-soft); }
+    .toolbar button:active { transform: scale(0.95); }
+    .toolbar button.active { background: var(--accent); color: var(--accent-fg); }
+    .toolbar .sep { width: 1px; height: 16px; background: var(--border-hairline); margin: 0 2px; }
+
+    .popup-shell {
+      display: flex;
+      align-items: stretch;
+      border-radius: var(--window-radius);
+      background: var(--surface-glass);
+      backdrop-filter: blur(36px) saturate(160%);
+      -webkit-backdrop-filter: blur(36px) saturate(160%);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-window);
+      overflow: hidden;
+      max-width: 100%;
+      transition: width 300ms var(--spring-panel);
+    }
+    .main-pane {
+      width: 392px;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 10px;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .preview-pane {
+      width: 344px;
+      border-left: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 10px 12px 12px;
+      gap: 10px;
+      transition: width 300ms var(--spring-panel), opacity 220ms ease, padding 260ms var(--spring-panel);
+      overflow: hidden;
+    }
+    .preview-pane.closed {
+      width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      opacity: 0;
+      border-left-width: 0;
+    }
+
+    .error-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: var(--item-radius);
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .error-banner.visible { display: flex; }
+    .error-banner button {
+      border: 0;
+      background: var(--danger);
+      color: #fff;
+      font: 500 11px/1 var(--font-sans);
+      padding: 5px 9px;
+      border-radius: var(--pill-radius);
+      cursor: pointer;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .search-box {
+      flex: 1;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 8px 0 10px;
+      border-radius: var(--item-radius);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-hairline);
+      transition: border-color 180ms ease, box-shadow 220ms var(--spring);
+    }
+    .search-box:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .search-icon {
+      width: 14px;
+      height: 14px;
+      color: var(--fg-muted);
+      flex-shrink: 0;
+    }
+    .search-box input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--fg-primary);
+      font: 400 13.5px/1.38 var(--font-sans);
+    }
+    .search-box input::placeholder { color: var(--fg-muted); }
+
+    .scope-pill {
+      font: 500 11px/1 var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      padding: 4px 8px;
+      border-radius: var(--pill-radius);
+      background: var(--border-hairline);
+      color: var(--fg-secondary);
+      white-space: nowrap;
+      transition: background 200ms var(--spring), color 200ms var(--spring), transform 220ms var(--spring);
+    }
+    .scope-pill.all {
+      background: var(--scope-all-soft);
+      color: var(--scope-all);
+    }
+
+    .clear-btn, .icon-btn {
+      border: 0;
+      background: transparent;
+      color: var(--fg-secondary);
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 180ms ease, color 180ms ease, transform 160ms var(--spring);
+    }
+    .clear-btn { width: 20px; height: 20px; border-radius: 50%; display: none; }
+    .clear-btn.visible { display: inline-flex; }
+    .icon-btn {
+      height: 36px;
+      width: 34px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--item-radius);
+    }
+    .clear-btn:hover, .icon-btn:hover { background: var(--accent-soft); color: var(--accent); }
+    .clear-btn:active, .icon-btn:active { transform: scale(0.93); }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 8px 0;
+      font: 500 11px/1.2 var(--font-sans);
+      color: var(--fg-muted);
+    }
+    .pins-group {
+      padding: 5px;
+      border-radius: var(--item-radius);
+      background: var(--pin-soft);
+      border: 1px solid var(--pin-border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: transform 240ms var(--spring), opacity 180ms ease;
+    }
+    .pins-header {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 6px 3px;
+      font: 600 11px/1.2 var(--font-sans);
+      color: var(--pin);
+    }
+
+    .list-scroll {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-height: 356px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .list-scroll::-webkit-scrollbar { width: 5px; }
+    .list-scroll::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+
+    .row {
+      height: var(--row-height);
+      padding: 0 8px;
+      border-radius: var(--item-radius);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 180ms var(--spring), transform 220ms var(--spring), color 140ms ease;
+    }
+    .row:hover:not(.selected) { background: var(--accent-soft); }
+    .row:active { transform: scale(0.985); }
+    .row.selected {
+      background: var(--accent);
+      color: var(--accent-fg);
+      transform: scale(1.008);
+      box-shadow: 0 4px 12px rgba(36, 104, 214, 0.24);
+    }
+    .row.compact { height: 28px; }
+
+    .app-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font: 600 9.5px/1 var(--font-sans);
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .color-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 4px;
+      border: 1px solid rgba(0, 0, 0, 0.14);
+      flex-shrink: 0;
+    }
+    .pin-mark {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--pin);
+      flex-shrink: 0;
+    }
+    .row.selected .pin-mark { background: #ffe4a3; }
+
+    .row-title {
+      flex: 1;
+      min-width: 0;
+      font: 400 13.5px/1.38 var(--font-sans);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .row.is-pin .row-title, .row.selected .row-title { font-weight: 500; }
+    .row-title mark {
+      background: rgba(18, 125, 119, 0.20);
+      color: inherit;
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+    .row.selected .row-title mark { background: rgba(255, 255, 255, 0.26); }
+
+    .kbd {
+      font: 500 11px/1 var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      color: var(--fg-muted);
+      padding: 3px 6px;
+      border-radius: 6px;
+      background: var(--border-hairline);
+      flex-shrink: 0;
+    }
+    .row.selected .kbd {
+      color: rgba(255, 255, 255, 0.90);
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .footer {
+      border-top: 1px solid var(--border-hairline);
+      padding-top: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 400 11.5px/1 var(--font-sans);
+      color: var(--fg-secondary);
+    }
+    .footer-group { display: flex; align-items: center; gap: 10px; }
+    .footer button {
+      border: 0;
+      background: transparent;
+      color: var(--fg-secondary);
+      font: 500 11.5px/1 var(--font-sans);
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .footer button:hover { color: var(--danger); background: var(--danger-soft); }
+
+    .state-box {
+      padding: 38px 16px;
+      text-align: center;
+      color: var(--fg-secondary);
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .state-box button {
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-elevated);
+      color: var(--fg-primary);
+      font: 500 12px/1 var(--font-sans);
+      padding: 7px 14px;
+      border-radius: var(--pill-radius);
+      cursor: pointer;
+    }
+    .skeleton {
+      height: 34px;
+      border-radius: var(--item-radius);
+      background: linear-gradient(90deg, var(--border-hairline) 25%, var(--surface-elevated) 50%, var(--border-hairline) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.1s ease-in-out infinite;
+    }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+    .preview-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      height: 36px;
+    }
+    .preview-source {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font: 500 12px/1.2 var(--font-sans);
+      color: var(--fg-secondary);
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .preview-actions { display: flex; gap: 5px; }
+    .preview-actions button {
+      height: 28px;
+      padding: 0 9px;
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-elevated);
+      color: var(--fg-secondary);
+      font: 500 11.5px/1 var(--font-sans);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: transform 150ms var(--spring), background 180ms ease, color 180ms ease;
+    }
+    .preview-actions button:hover { color: var(--fg-primary); background: var(--accent-soft); }
+    .preview-actions button.pinned { color: var(--pin); background: var(--pin-soft); border-color: var(--pin-border); }
+    .preview-actions button:active { transform: scale(0.94); }
+
+    .preview-body {
+      flex: 1;
+      border-radius: var(--block-radius);
+      background: var(--surface-preview-block);
+      border: 1px solid var(--border-hairline);
+      padding: 12px 13px;
+      overflow-y: auto;
+      font: 400 13px/1.55 var(--font-sans);
+      color: var(--fg-primary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .preview-body.code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .preview-img-mock {
+      height: 180px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #2d5a88, #3d8b8c 55%, #8bb4c9);
+      display: flex;
+      align-items: flex-end;
+      padding: 12px;
+      color: rgba(255, 255, 255, 0.92);
+      font: 500 12px/1.2 var(--font-sans);
+    }
+    .preview-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 400 11px/1.2 var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      color: var(--fg-muted);
+      padding: 0 2px;
+    }
+    .preview-keys {
+      border-top: 1px solid var(--border-hairline);
+      padding-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font: 400 11px/1 var(--font-sans);
+      color: var(--fg-secondary);
+    }
+    .caption {
+      font: 400 12px/1.5 var(--font-sans);
+      color: var(--fg-secondary);
+      text-align: center;
+      max-width: 720px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translate(-50%, 16px) scale(0.95);
+      opacity: 0;
+      pointer-events: none;
+      padding: 8px 14px;
+      border-radius: var(--pill-radius);
+      background: var(--fg-primary);
+      color: var(--bg-stage);
+      font: 500 12px/1 var(--font-sans);
+      transition: transform 240ms var(--spring), opacity 180ms ease;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+    @media (max-width: 760px) {
+      .popup-shell { flex-direction: column; width: 100%; }
+      .main-pane, .preview-pane { width: 100%; }
+      .preview-pane { border-left: 0; border-top: 1px solid var(--border-hairline); }
+      .preview-pane.closed { height: 0; width: 100%; padding: 0; border-top: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.08s !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar" role="toolbar" aria-label="原型控制">
+    <button data-state="normal" class="active">默认态 (1k/40k)</button>
+    <button data-state="search">全量搜索命中</button>
+    <button data-state="empty">空 / 无匹配</button>
+    <button data-state="loading">检索中</button>
+    <button data-state="error">只读异常</button>
+    <span class="sep"></span>
+    <button id="toggleDensity">紧凑 28px</button>
+    <button id="togglePreview" class="active">预览栏</button>
+    <button id="toggleTheme">深色</button>
+  </div>
+
+  <div class="popup-shell" id="shell">
+    <div class="main-pane">
+      <div class="error-banner" id="errorBanner">
+        <span>历史库只读，新复制暂不保存</span>
+        <button id="retryBtn">重试</button>
+      </div>
+
+      <div class="header">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="7" cy="7" r="4.5"></circle>
+            <path d="M10.5 10.5L14 14" stroke-linecap="round"></path>
+          </svg>
+          <input id="searchInput" type="text" placeholder="搜索 40,000 条剪贴板…" autocomplete="off" />
+          <button class="clear-btn" id="clearBtn" aria-label="清除">×</button>
+          <span class="scope-pill" id="scopePill">最近 1,000</span>
+        </div>
+        <button class="icon-btn" id="previewIconBtn" title="开关预览">◫</button>
+      </div>
+
+      <div id="pinsContainer" class="pins-group">
+        <div class="pins-header">📌 置顶</div>
+        <div id="pinsList" style="display:flex;flex-direction:column;gap:2px;"></div>
+      </div>
+
+      <div class="section-label" id="recentLabel">
+        <span>最近</span>
+        <span id="recentCount">1,000 条</span>
+      </div>
+
+      <div class="list-scroll" id="historyList"></div>
+
+      <div class="footer">
+        <div class="footer-group">
+          <span>⏎ 粘贴</span>
+          <span>⌘P 置顶</span>
+          <span>↑↓ 选择</span>
+        </div>
+        <button id="clearHistoryBtn">清空</button>
+      </div>
+    </div>
+
+    <aside class="preview-pane" id="previewPane">
+      <div class="preview-top">
+        <div class="preview-source" id="previewSource"></div>
+        <div class="preview-actions">
+          <button id="pinToggleBtn">置顶</button>
+          <button id="copyBtn">粘贴</button>
+        </div>
+      </div>
+      <div class="preview-body" id="previewBody"></div>
+      <div class="preview-meta" id="previewMeta"></div>
+      <div class="preview-keys">
+        <span>⌥⏎ 纯文本</span>
+        <span>Space 预览</span>
+        <span>⌫ 删除</span>
+      </div>
+    </aside>
+  </div>
+
+  <p class="caption">Apple HIG 主 · Fluent 2 辅 · 云朵 = Q 弹弹簧动效（无云朵图形） · 支持键盘 ↑ / ↓ / Enter / ⌘P</p>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const DB_ITEMS = [
+      {
+        id: 'p1', pin: true, app: 'Term', color: '#2b303a', kind: 'code',
+        title: 'ssh -p 6522 admin@osg1 "systemctl status ops-dispatch"',
+        body: 'ssh -p 6522 admin@osg1 "systemctl status ops-dispatch"\n# 部署后复查 journal\njournalctl -u ops-dispatch -n 40 --no-pager',
+        time: '置顶 · 常驻', first: '2026-11-12 09:14', count: 38
+      },
+      {
+        id: 'p2', pin: true, app: 'Notes', color: '#c48f1f', kind: 'text',
+        title: '市川市役所 国民健康保险课 预约窗口',
+        body: '市川市八幡1-1-1（第1庁舎）\n第7期 国民健康保险税到期：2027-02-01\n提醒时间已设：2027-01-29',
+        time: '置顶 · 常驻', first: '2026-10-03 18:20', count: 12
+      },
+      {
+        id: 'h1', pin: false, app: 'Code', color: '#2468d6', kind: 'code',
+        title: 'static let maxRenderedItems = 1_000',
+        body: 'static let maxRenderedItems = 1_000\n\n// 搜索输入非空时穿透全量历史（40,000+ 条）\nfunc visibleItems(query: String) -> [HistoryItemDecorator] {\n  query.isEmpty ? Array(allItems.prefix(Self.maxRenderedItems)) : filterAll(query)\n}',
+        time: '1 分钟前', first: '12-30 16:28', count: 4
+      },
+      {
+        id: 'h2', pin: false, app: 'Safari', color: '#2680d9', kind: 'text',
+        title: 'https://github.com/mottzz87/Maccy/actions',
+        body: 'https://github.com/mottzz87/Maccy/actions\n\n用于查看 macOS runner Release 自动打包与 ad-hoc 签名产物下载链接。',
+        time: '6 分钟前', first: '12-30 16:22', count: 2
+      },
+      {
+        id: 'h3', pin: false, app: 'Figma', color: '#1b8a5a', kind: 'swatch', swatch: '#2468d6',
+        title: '#2468d6',
+        body: '#2468d6\nOKLCH: oklch(0.57 0.15 248)\n用途：浅色模式选中行与搜索焦点环主色',
+        time: '14 分钟前', first: '12-30 16:14', count: 3
+      },
+      {
+        id: 'h4', pin: false, app: 'Mail', color: '#456990', kind: 'text',
+        title: '来週の火曜日に面接の時間をご調整いただけますでしょうか。',
+        body: '来週の火曜日に面接の時間をご調整いただけますでしょうか。\n午前中であればいつでも対応可能です。よろしくお願いいたします。',
+        time: '29 分钟前', first: '12-30 15:59', count: 1
+      },
+      {
+        id: 'h5', pin: false, app: 'Shot', color: '#6b5b95', kind: 'image',
+        title: '截图 1280×720 · Maccy 弹窗对比图',
+        body: 'image-1280x720.png (412 KB)',
+        time: '43 分钟前', first: '12-30 15:45', count: 1
+      },
+      {
+        id: 'h6', pin: false, app: 'Term', color: '#2b303a', kind: 'code',
+        title: 'git checkout -b ui-redesign && git push -u origin ui-redesign',
+        body: 'git checkout -b ui-redesign && git push -u origin ui-redesign',
+        time: '1 小时前', first: '12-30 15:11', count: 1
+      },
+      {
+        id: 'h7', pin: false, app: 'Paste', color: '#3b7b84', kind: 'text',
+        title: '【历史迁入 #28,412】React Three Fiber Canvas shadow-mapSize 性能优化备忘',
+        body: '【来自 Paste 旧库 #28,412】\n在 Mac M1 Pro 上将 shadow-mapSize 从 2048 调至 1024 并开启 frameloop="demand"，静态场景 GPU 占用下降约 60%。\n（此条位于最近 1,000 条之外，仅在全量搜索时命中）',
+        time: '2026-08-19', first: '2026-08-19 21:05', count: 5, old: true
+      },
+      {
+        id: 'h8', pin: false, app: 'Paste', color: '#3b7b84', kind: 'code',
+        title: '【历史迁入 #34,109】curl -s https://ops.nnde.de/cf/status | jq .',
+        body: '【来自 Paste 旧库 #34,109】\ncurl -s https://ops.nnde.de/cf/status | jq .\n（此条位于最近 1,000 条之外，仅在全量搜索时命中）',
+        time: '2026-06-02', first: '2026-06-02 10:42', count: 9, old: true
+      }
+    ];
+
+    let items = DB_ITEMS.map(x => ({ ...x }));
+    let mode = 'normal';
+    let selectedId = 'h1';
+    let compact = false;
+    let previewOpen = true;
+
+    const searchInput = document.getElementById('searchInput');
+    const clearBtn = document.getElementById('clearBtn');
+    const scopePill = document.getElementById('scopePill');
+    const pinsContainer = document.getElementById('pinsContainer');
+    const pinsList = document.getElementById('pinsList');
+    const historyList = document.getElementById('historyList');
+    const recentLabel = document.getElementById('recentLabel');
+    const recentCount = document.getElementById('recentCount');
+    const errorBanner = document.getElementById('errorBanner');
+    const previewPane = document.getElementById('previewPane');
+    const previewSource = document.getElementById('previewSource');
+    const previewBody = document.getElementById('previewBody');
+    const previewMeta = document.getElementById('previewMeta');
+    const pinToggleBtn = document.getElementById('pinToggleBtn');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove('show'), 1400);
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function highlight(text, q) {
+      const safe = escapeHtml(text);
+      if (!q) return safe;
+      const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig');
+      return safe.replace(re, '<mark>$1</mark>');
+    }
+
+    function getVisible() {
+      const q = searchInput.value.trim();
+      if (mode === 'empty') return { pins: [], recent: [], q };
+      if (!q) {
+        return {
+          pins: items.filter(i => i.pin),
+          recent: items.filter(i => !i.pin && !i.old),
+          q: ''
+        };
+      }
+      const lower = q.toLowerCase();
+      const hit = items.filter(i => (i.title + ' ' + i.body).toLowerCase().includes(lower));
+      return {
+        pins: hit.filter(i => i.pin),
+        recent: hit.filter(i => !i.pin),
+        q
+      };
+    }
+
+    function renderRow(item, idx, isPinGroup, q) {
+      const el = document.createElement('div');
+      el.className = 'row' + (compact ? ' compact' : '') + (item.pin ? ' is-pin' : '') + (item.id === selectedId ? ' selected' : '');
+      const badge = item.swatch
+        ? `<span class="color-swatch" style="background:${item.swatch}"></span>`
+        : `<span class="app-dot" style="background:${item.color}">${item.app.slice(0, 1)}</span>`;
+      const pinDot = item.pin ? `<span class="pin-mark"></span>` : '';
+      const key = isPinGroup ? `⌥${idx + 1}` : (idx < 9 ? `⌘${idx + 1}` : '');
+      el.innerHTML = `${badge}${pinDot}<span class="row-title">${highlight(item.title, q)}</span>${key ? `<span class="kbd">${key}</span>` : ''}`;
+      el.onclick = () => { selectedId = item.id; render(); };
+      el.ondblclick = () => { showToast(`已粘贴：${item.title.slice(0, 18)}`); };
+      return el;
+    }
+
+    function renderPreview(item) {
+      if (!item) {
+        previewSource.textContent = '无选中项';
+        previewBody.className = 'preview-body';
+        previewBody.textContent = '从左侧选择一条历史查看详情。';
+        previewMeta.textContent = '';
+        pinToggleBtn.classList.remove('pinned');
+        return;
+      }
+      previewSource.innerHTML = `<span class="app-dot" style="background:${item.color}">${item.app.slice(0, 1)}</span><span>${escapeHtml(item.app)} · ${escapeHtml(item.time)}</span>`;
+      pinToggleBtn.textContent = item.pin ? '取消置顶' : '置顶';
+      pinToggleBtn.classList.toggle('pinned', item.pin);
+
+      previewBody.className = 'preview-body' + (item.kind === 'code' ? ' code' : '');
+      if (item.kind === 'image') {
+        previewBody.innerHTML = `<div class="preview-img-mock">PNG · 1280 × 720 · 412 KB</div>`;
+      } else {
+        previewBody.textContent = item.body;
+      }
+      previewMeta.innerHTML = `<span>复制 ${item.count} 次</span><span>首次 ${escapeHtml(item.first)}</span>`;
+    }
+
+    function render() {
+      const q = searchInput.value.trim();
+      clearBtn.classList.toggle('visible', q.length > 0);
+      errorBanner.classList.toggle('visible', mode === 'error');
+
+      if (mode === 'loading') {
+        scopePill.textContent = '检索中…';
+        scopePill.classList.add('all');
+        pinsContainer.style.display = 'none';
+        recentLabel.style.display = 'none';
+        historyList.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+        renderPreview(null);
+        return;
+      }
+
+      const { pins, recent } = getVisible();
+      if (q) {
+        scopePill.textContent = `全量 · ${pins.length + recent.length} 条`;
+        scopePill.classList.add('all');
+        recentCount.textContent = `穿透 40,000 条`;
+      } else {
+        scopePill.textContent = '最近 1,000';
+        scopePill.classList.remove('all');
+        recentCount.textContent = `1,000 / 40,000`;
+      }
+
+      pinsList.innerHTML = '';
+      pinsContainer.style.display = pins.length ? 'flex' : 'none';
+      pins.forEach((it, i) => pinsList.appendChild(renderRow(it, i, true, q)));
+
+      historyList.innerHTML = '';
+      if (!pins.length && !recent.length) {
+        recentLabel.style.display = 'none';
+        historyList.innerHTML = `<div class="state-box"><div>${q || mode === 'empty' ? '无匹配结果' : '剪贴板历史为空'}</div><button id="emptyReset">清除搜索</button></div>`;
+        const btn = document.getElementById('emptyReset');
+        if (btn) btn.onclick = () => { mode = 'normal'; searchInput.value = ''; syncModeButtons(); render(); };
+        renderPreview(null);
+        return;
+      }
+
+      recentLabel.style.display = recent.length ? 'flex' : 'none';
+      recent.forEach((it, i) => historyList.appendChild(renderRow(it, i, false, q)));
+
+      const allVisible = [...pins, ...recent];
+      if (!allVisible.some(x => x.id === selectedId)) selectedId = allVisible[0].id;
+      renderPreview(allVisible.find(x => x.id === selectedId));
+    }
+
+    function syncModeButtons() {
+      document.querySelectorAll('.toolbar button[data-state]').forEach(b => {
+        b.classList.toggle('active', b.dataset.state === mode);
+      });
+    }
+
+    document.querySelectorAll('.toolbar button[data-state]').forEach(btn => {
+      btn.onclick = () => {
+        mode = btn.dataset.state;
+        if (mode === 'search') searchInput.value = '历史迁入';
+        else if (mode === 'empty') searchInput.value = 'no-such-item-xyz';
+        else if (mode === 'normal') searchInput.value = '';
+        syncModeButtons();
+        render();
+      };
+    });
+
+    searchInput.addEventListener('input', () => {
+      if (mode === 'empty' || mode === 'loading') mode = 'normal';
+      syncModeButtons();
+      render();
+    });
+    clearBtn.onclick = () => { searchInput.value = ''; mode = 'normal'; syncModeButtons(); render(); searchInput.focus(); };
+    document.getElementById('toggleDensity').onclick = (e) => {
+      compact = !compact;
+      e.target.classList.toggle('active', compact);
+      render();
+    };
+    const togglePrev = () => {
+      previewOpen = !previewOpen;
+      previewPane.classList.toggle('closed', !previewOpen);
+      document.getElementById('togglePreview').classList.toggle('active', previewOpen);
+    };
+    document.getElementById('togglePreview').onclick = togglePrev;
+    document.getElementById('previewIconBtn').onclick = togglePrev;
+    document.getElementById('toggleTheme').onclick = (e) => {
+      const html = document.documentElement;
+      const dark = html.getAttribute('data-theme') === 'dark';
+      html.setAttribute('data-theme', dark ? 'light' : 'dark');
+      e.target.textContent = dark ? '深色' : '浅色';
+    };
+    pinToggleBtn.onclick = () => {
+      const it = items.find(x => x.id === selectedId);
+      if (!it) return;
+      it.pin = !it.pin;
+      showToast(it.pin ? '已置顶' : '已取消置顶');
+      render();
+    };
+    document.getElementById('copyBtn').onclick = () => {
+      const it = items.find(x => x.id === selectedId);
+      if (it) showToast(`已粘贴：${it.title.slice(0, 18)}`);
+    };
+    document.getElementById('retryBtn').onclick = () => { mode = 'normal'; syncModeButtons(); render(); showToast('历史库已恢复可写'); };
+    document.getElementById('clearHistoryBtn').onclick = () => showToast('按 ⌥ 清空全部，已保护未误触');
+
+    window.addEventListener('keydown', (e) => {
+      const { pins, recent } = getVisible();
+      const all = [...pins, ...recent];
+      if (!all.length) return;
+      const idx = all.findIndex(x => x.id === selectedId);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        selectedId = all[(idx + 1) % all.length].id;
+        render();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        selectedId = all[(idx - 1 + all.length) % all.length].id;
+        render();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        pinToggleBtn.click();
+      } else if (e.key === 'Enter' && document.activeElement !== searchInput) {
+        showToast(`已粘贴：${all[idx].title.slice(0, 18)}`);
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
