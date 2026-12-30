@@ -33,7 +33,9 @@ struct Accessibility {
     }
     // Show the system prompt and register this exact binary in
     // System Settings → Privacy & Security → Accessibility.
-    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+    // kAXTrustedCheckOptionPrompt is not concurrency-safe in Swift 6;
+    // its value is the literal below.
+    let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
     let trustedAfterPrompt = AXIsProcessTrustedWithOptions(options)
     logger.warning(
       "Accessibility not trusted; system prompt requested, trustedAfterPrompt=\(trustedAfterPrompt, privacy: .public)"
