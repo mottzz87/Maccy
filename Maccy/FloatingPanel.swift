@@ -69,7 +69,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   private func applyRoundedCorners() {
-    let radius = Popup.cornerRadius + Popup.horizontalPadding
+    let radius = Popup.dockCornerRadius
 
     for view in [contentView, contentView?.superview].compactMap({ $0 }) {
       view.wantsLayer = true
@@ -88,12 +88,26 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func open(height: CGFloat, at popupPosition: PopupPosition = Defaults[.popupPosition]) {
-    let size = Defaults[.windowSize]
+    let visibleFrame = (NSScreen.forPopup ?? NSScreen.main)?.visibleFrame
+    let dockWidth = visibleFrame.map { Popup.dockWidth(forScreenWidth: $0.width) } ?? Defaults[.windowSize].width
+    var size = Defaults[.windowSize]
+    size.width = dockWidth
+    if size.height < Popup.dockMinimumHeight || size.height > Popup.dockMaximumHeight {
+      size.height = Popup.dockMaximumHeight
+    }
+    Defaults[.windowSize] = size
+
     let miniumHeight: CGFloat = AppState.shared.popup.minimumHeight
-    let finalWidth = min(frame.width, size.width)
+    let finalWidth = min(dockWidth, visibleFrame?.width ?? dockWidth)
     let finalHeight = max(min(height, size.height), miniumHeight)
     setContentSize(NSSize(width: finalWidth, height: finalHeight))
-    setFrameOrigin(popupPosition.origin(size: frame.size, statusBarButton: statusBarButton))
+    if let visibleFrame {
+      // Paste-style dock: pinned to the bottom edge of the screen, left-aligned
+      // so the preview sidebar can slide out into the remaining space on the right.
+      setFrameOrigin(NSPoint(x: visibleFrame.minX, y: visibleFrame.minY))
+    } else {
+      setFrameOrigin(popupPosition.origin(size: frame.size, statusBarButton: statusBarButton))
+    }
     orderFrontRegardless()
     makeKey()
     isPresented = true
@@ -109,7 +123,12 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     var newSize = frame.size
     newSize.height = newHeight
     var newOrigin = frame.origin
-    newOrigin.y += (frame.height - newSize.height)
+    if let visibleFrame = (screen ?? NSScreen.forPopup ?? NSScreen.main)?.visibleFrame {
+      // Keep the dock's bottom edge pinned to the bottom of the screen.
+      newOrigin.y = visibleFrame.minY
+    } else {
+      newOrigin.y += (frame.height - newSize.height)
+    }
 
     NSAnimationContext.runAnimationGroup { (context) in
       context.duration = 0.2

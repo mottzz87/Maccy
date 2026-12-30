@@ -1,6 +1,11 @@
 import Defaults
 import SwiftUI
 
+private struct StripTaskID: Hashable {
+  var signature: CardListSignature
+  var searching: Bool
+}
+
 struct HistoryListView: View {
   @Binding var searchQuery: String
   @FocusState.Binding var searchFocused: Bool
@@ -8,103 +13,67 @@ struct HistoryListView: View {
   @Environment(AppState.self) private var appState
   @Environment(ModifierFlags.self) private var modifierFlags
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  @Default(.pinTo) private var pinTo
-  @Default(.previewDelay) private var previewDelay
-  @Default(.showFooter) private var showFooter
+  @State private var stripState = CardStripState.shared
+  @State private var filterCache = CardFilterCache()
 
   private var pinnedItems: [HistoryItemDecorator] {
     appState.history.pinnedItems
   }
+
   private var unpinnedItems: [HistoryItemDecorator] {
     appState.history.unpinnedItems
   }
-  private var showPinsSeparator: Bool {
-    pinsVisible && !unpinnedItems.isEmpty
-  }
-
-  private var pinsVisible: Bool {
-    return !pinnedItems.isEmpty
-  }
-
-  private var pasteStackVisible: Bool {
-    if let stack = appState.history.pasteStack,
-       !stack.items.isEmpty {
-      return true
-    }
-    return false
-  }
-
-  private var topPadding: CGFloat {
-    return Popup.verticalSeparatorPadding
-  }
-
-  private var bottomPadding: CGFloat {
-    return showFooter
-      ? Popup.verticalSeparatorPadding
-      : (Popup.verticalSeparatorPadding - 1)
-  }
-
-  private func topSeparator() -> some View {
-    Divider()
-      .padding(.horizontal, Popup.horizontalSeparatorPadding)
-      .padding(.top, Popup.verticalSeparatorPadding)
-  }
-
-  @ViewBuilder
-  private func bottomSeparator() -> some View {
-    Divider()
-      .padding(.horizontal, Popup.horizontalSeparatorPadding)
-      .padding(.bottom, Popup.verticalSeparatorPadding)
-  }
-
-  @ViewBuilder
-  private func separator() -> some View {
-    Divider()
-      .padding(.horizontal, Popup.horizontalSeparatorPadding)
-      .padding(.vertical, Popup.verticalSeparatorPadding)
-  }
 
   var body: some View {
-    let topPinsVisible = pinTo == .top && pinsVisible
-    let bottomPinsVisible = pinTo == .bottom && pinsVisible
-    let historyEmpty = unpinnedItems.isEmpty
-    let topSeparatorVisible = !historyEmpty && (topPinsVisible || pasteStackVisible)
-    let bottomSeparatorVisible = !historyEmpty && bottomPinsVisible
-    let scrollTopPadding = topSeparatorVisible ? Popup.verticalSeparatorPadding : topPadding
-    let scrollBottomPadding = bottomSeparatorVisible ? Popup.verticalSeparatorPadding : bottomPadding
-
-    VStack(spacing: 0) {
-      if let stack = appState.history.pasteStack,
-         !stack.items.isEmpty {
-        PasteStackView(stack: stack)
-
-        if topPinsVisible {
-          separator()
-        }
-      }
-
-      if topPinsVisible {
-        PinsView(items: pinnedItems)
-      }
-
-      if topSeparatorVisible {
-        topSeparator()
-      } else if showFooter && historyEmpty {
-        Spacer()
-          .frame(height: Popup.verticalSeparatorPadding)
-      }
+    let pinned = pinnedItems
+    let unpinned = unpinnedItems
+    let signature = CardListSignature(
+      category: stripState.category,
+      query: searchQuery,
+      pinned: pinned,
+      unpinned: unpinned
+    )
+    let items = filterCache.resolve(signature) {
+      CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
     }
-    .padding(.top, topSeparatorVisible ? topPadding : 0)
-    .readHeight(appState, into: \.popup.extraTopHeight)
+    let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
 
-    ScrollView {
+    ScrollView(.horizontal, showsIndicators: false) {
       ScrollViewReader { proxy in
-        MultipleSelectionListView(items: unpinnedItems) { previous, item, next, index in
-          HistoryItemView(item: item, previous: previous, next: next, index: index)
+        Group {
+          if stripState.isSearching {
+            skeletonRow
+          } else if items.isEmpty {
+            emptyState
+          } else {
+            LazyHStack(alignment: .bottom, spacing: Popup.cardSpacing) {
+              ForEach(items) { item in
+                HistoryCardView(item: item)
+                  .id(item.id)
+              }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, Popup.cardSelectedLift + 2)
+            .padding(.bottom, 10)
+          }
         }
-        .padding(.top, scrollTopPadding)
-        .padding(.bottom, scrollBottomPadding)
+        .frame(maxWidth: .infinity)
+        .background {
+          GeometryReader { geo in
+            Color.clear
+              .task(id: appState.popup.needsResize) {
+                try? await Task.sleep(for: .milliseconds(10))
+                guard !Task.isCancelled else { return }
+
+                if appState.popup.needsResize {
+                  appState.popup.resize(height: geo.size.height)
+                }
+              }
+          }
+        }
         .task(id: appState.navigator.scrollTarget) {
           guard appState.navigator.scrollTarget != nil else { return }
 
@@ -112,9 +81,27 @@ struct HistoryListView: View {
           guard !Task.isCancelled else { return }
 
           if let selection = appState.navigator.scrollTarget {
-            proxy.scrollTo(selection)
+            if reduceMotion {
+              proxy.scrollTo(selection, anchor: .center)
+            } else {
+              withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                proxy.scrollTo(selection, anchor: .center)
+              }
+            }
             appState.navigator.scrollTarget = nil
           }
+        }
+        .task(id: taskID) {
+          if stripState.isSearching {
+            stripState.updateVisible(items: [])
+            return
+          }
+          stripState.updateVisible(items: items)
+          clampSelection(to: items)
+        }
+        .onChange(of: appState.navigator.leadSelection) { _, _ in
+          guard !stripState.isSearching, stripState.category != .all else { return }
+          clampSelection(to: stripState.visibleItems)
         }
         .onChange(of: scenePhase) {
           if scenePhase == .active {
@@ -130,37 +117,72 @@ struct HistoryListView: View {
             appState.preview.cancelAutoOpen()
           }
         }
-        // Calculate the total height inside a scroll view.
-        .background {
-          GeometryReader { geo in
-            Color.clear
-              .task(id: appState.popup.needsResize) {
-                try? await Task.sleep(for: .milliseconds(10))
-                guard !Task.isCancelled else { return }
-
-                if appState.popup.needsResize {
-                  appState.popup.resize(height: geo.size.height)
-                }
-              }
-          }
+        .onChange(of: searchQuery) { _, newValue in
+          stripState.isSearching = !newValue.isEmpty
+        }
+        .task(id: searchQuery) {
+          guard !searchQuery.isEmpty else { return }
+          try? await Task.sleep(for: .milliseconds(320))
+          guard !Task.isCancelled else { return }
+          stripState.isSearching = false
         }
       }
-      .contentMargins(.leading, 10, for: .scrollIndicators)
-      .contentMargins(.top, scrollTopPadding, for: .scrollIndicators)
-      .contentMargins(.bottom, scrollBottomPadding, for: .scrollIndicators)
     }
     .accessibilityIdentifier("history-scroll-view")
+  }
 
-    VStack(spacing: 0) {
-      if bottomSeparatorVisible {
-        bottomSeparator()
-      }
-
-      if bottomPinsVisible {
-        PinsView(items: pinnedItems)
-      }
+  private var skeletonRow: some View {
+    HStack(spacing: Popup.cardSpacing) {
+      CardSkeletonView()
+      CardSkeletonView()
+      CardSkeletonView()
+      Spacer(minLength: 0)
     }
-    .padding(.bottom, bottomPinsVisible ? bottomPadding : 0)
-    .readHeight(appState, into: \.popup.extraBottomHeight)
+    .padding(.horizontal, 18)
+    .padding(.top, Popup.cardSelectedLift + 2)
+    .padding(.bottom, 10)
+    .containerRelativeFrame(.horizontal, alignment: .leading)
+  }
+
+  private var emptyState: some View {
+    VStack(spacing: 10) {
+      Text(LocalizedStringKey("card_empty_no_match"))
+        .font(.system(size: 13))
+        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+      Button {
+        resetFilters()
+      } label: {
+        Text(LocalizedStringKey("card_empty_reset"))
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+          .padding(.horizontal, 14)
+          .padding(.vertical, 7)
+          .background(DockPalette.cardSurface(colorScheme), in: Capsule())
+          .overlay {
+            Capsule().strokeBorder(DockPalette.cardBorder(colorScheme), lineWidth: 1)
+          }
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("card-empty-reset")
+    }
+    .frame(maxWidth: .infinity)
+    .frame(height: Popup.cardHeight)
+    .padding(.top, Popup.cardSelectedLift + 2)
+    .padding(.bottom, 10)
+    .containerRelativeFrame(.horizontal)
+  }
+
+  private func clampSelection(to items: [HistoryItemDecorator]) {
+    guard let lead = appState.navigator.leadHistoryItem else { return }
+    if items.contains(where: { $0.id == lead.id }) {
+      return
+    }
+    appState.navigator.select(item: items.first)
+  }
+
+  private func resetFilters() {
+    searchQuery = ""
+    stripState.category = .all
+    searchFocused = true
   }
 }

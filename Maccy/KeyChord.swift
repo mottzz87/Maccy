@@ -86,6 +86,7 @@ enum KeyChord: CaseIterable {
          (.n, [.control, .shift]):
       self = AppState.shared.multiSelectionEnabled ? .extendToNext : .moveToNext
     case (.downArrow, []),
+         (.rightArrow, []),
          (.n, [.control]),
          (.j, [.control]):
       self = .moveToNext
@@ -101,6 +102,7 @@ enum KeyChord: CaseIterable {
          (.p, [.control, .shift]):
       self = AppState.shared.multiSelectionEnabled ? .extendToPrevious : .moveToPrevious
     case (.upArrow, []),
+         (.leftArrow, []),
          (.p, [.control]):
       self = .moveToPrevious
     case (.k, [.control]) where !AppState.shared.navigator.isFirstItemHighlighted:

@@ -37,7 +37,6 @@ struct ContentView: View {
               .default.speed(3),
               value: appState.history.pasteStack?.id
             )
-            .padding(.horizontal, Popup.horizontalPadding)
             .onAppear {
               searchFocused = true
             }
@@ -53,7 +52,11 @@ struct ContentView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .task {
-        try? await appState.history.load()
+        do {
+          try await appState.history.load()
+        } catch {
+          CardStripState.shared.storageError = error.localizedDescription
+        }
       }
     }
     .animation(.easeInOut(duration: 0.2), value: appState.searchVisible)

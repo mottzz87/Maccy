@@ -1,4 +1,4 @@
-import AppKit.NSRunningApplication
+import AppKit
 import Defaults
 import KeyboardShortcuts
 import Observation
@@ -37,6 +37,30 @@ class Popup {
     22
   }
 
+  // Paste-style bottom card dock (ISS-425 / T-1121, docs/design-maccy-paste-ui.md).
+  static let dockCornerRadius: CGFloat = 24
+  static let dockDefaultHeight: CGFloat = 312
+  static let dockMinimumHeight: CGFloat = 280
+  static let dockMaximumHeight: CGFloat = 360
+  static let dockMaximumWidth: CGFloat = 1_280
+  static let dockMinimumWidth: CGFloat = 720
+  static let cardWidth: CGFloat = 236
+  static let cardHeight: CGFloat = 204
+  static let cardHeaderHeight: CGFloat = 46
+  static let cardFooterHeight: CGFloat = 28
+  static let cardBodyHeight: CGFloat = cardHeight - cardHeaderHeight - cardFooterHeight
+  static let cardCornerRadius: CGFloat = 16
+  static let cardSpacing: CGFloat = 12
+  static let cardSelectedLift: CGFloat = 5
+
+  /// Bottom-docked width: leaves room for the preview sidebar to slide out to the
+  /// right without pushing the dock off-screen, capped at a comfortable wide dock.
+  static func dockWidth(forScreenWidth screenWidth: CGFloat) -> CGFloat {
+    let previewWidth = Defaults[.previewWidth]
+    let available = max(screenWidth - previewWidth, min(screenWidth, dockMinimumWidth))
+    return min(available, min(screenWidth, dockMaximumWidth))
+  }
+
   var needsResize = false
   var height: CGFloat = 0
   var headerHeight: CGFloat = 0
@@ -45,8 +69,8 @@ class Popup {
   var footerHeight: CGFloat = 0
 
   var minimumHeight: CGFloat {
-    // Reserve space for 3 items
-    return suitableHeight(for: 3 * Popup.itemHeight)
+    // Reserve space for the card strip; the dock is at least 280pt tall.
+    return max(suitableHeight(for: 3 * Popup.itemHeight), Popup.dockMinimumHeight)
   }
 
   private var eventsMonitor: Any?
@@ -54,8 +78,21 @@ class Popup {
   private var state: PopupState = .toggle
 
   init() {
+    Self.migrateWindowSizeToDock()
     KeyboardShortcuts.onKeyDown(for: .popup, action: handleFirstKeyDown)
     initEventsMonitor()
+  }
+
+  /// One-time geometry migration to the bottom card dock. Rewrites only the UI
+  /// window-size preference; history data is untouched.
+  private static func migrateWindowSizeToDock() {
+    let screenWidth = (NSScreen.forPopup ?? NSScreen.main)?.visibleFrame.width ?? dockMaximumWidth
+    let width = dockWidth(forScreenWidth: screenWidth)
+    var size = Defaults[.windowSize]
+    if abs(size.width - width) > 1 || size.height < dockMinimumHeight || size.height > dockMaximumHeight {
+      size = NSSize(width: width, height: dockMaximumHeight)
+      Defaults[.windowSize] = size
+    }
   }
 
   isolated deinit {

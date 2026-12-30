@@ -1,0 +1,713 @@
+import AppKit
+import Defaults
+import SwiftHEXColors
+import SwiftUI
+
+// MARK: - Design tokens (docs/design-maccy-paste-ui.md §3)
+
+enum DockPalette {
+  static func color(_ hex: UInt32, opacity: Double = 1) -> Color {
+    Color(
+      .sRGB,
+      red: Double((hex >> 16) & 0xFF) / 255.0,
+      green: Double((hex >> 8) & 0xFF) / 255.0,
+      blue: Double(hex & 0xFF) / 255.0,
+      opacity: opacity
+    )
+  }
+
+  static func cardSurface(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0x252A33) : color(0xFFFFFF)
+  }
+
+  static func cardBorder(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0xFFFFFF, opacity: 0.08) : color(0x192337, opacity: 0.08)
+  }
+
+  static func fgPrimary(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0xEEF1F6) : color(0x1B2029)
+  }
+
+  static func fgSecondary(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0xAEB7C4) : color(0x535D6C)
+  }
+
+  static func fgMuted(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0x8F99A8) : color(0x747E8C)
+  }
+
+  static func accent(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0x5596F7) : color(0x2B7CF6)
+  }
+
+  static func selectionRing(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0x5B9BFF) : color(0x2B7CF6)
+  }
+
+  static func pillBackground(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0xFFFFFF, opacity: 0.08) : color(0x192337, opacity: 0.06)
+  }
+
+  static func pillActiveBackground(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0xFFFFFF, opacity: 0.16) : color(0xFFFFFF)
+  }
+
+  static func linkColor(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0x54D1C8) : color(0x127D77)
+  }
+
+  static func danger(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0xF06C64) : color(0xC93B34)
+  }
+
+  static func dangerSoft(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? color(0xF06C64, opacity: 0.16) : color(0xC93B34, opacity: 0.12)
+  }
+
+  static func headerColor(for kind: CardKind, scheme: ColorScheme) -> Color {
+    switch kind {
+    case .text:
+      return color(0x2B7CF6)
+    case .link:
+      return color(0x169C94)
+    case .code, .file:
+      return color(0x3B5B92)
+    case .secret:
+      return scheme == .dark ? color(0xC76B08) : color(0xD97706)
+    case .image:
+      return scheme == .dark ? color(0x654DC4) : color(0x6E56CF)
+    }
+  }
+
+  static func pinFlag() -> Color {
+    color(0xFFE09E)
+  }
+
+  static func categoryDot(_ category: CardCategory) -> Color {
+    switch category {
+    case .all:
+      return color(0x2B7CF6)
+    case .pinned:
+      return color(0xE0911E)
+    case .links:
+      return color(0x169C94)
+    case .secrets:
+      return color(0xD97706)
+    case .images:
+      return color(0x6E56CF)
+    }
+  }
+}
+
+// MARK: - Pure UI card classification
+
+enum CardKind: String, Sendable {
+  case text
+  case link
+  case code
+  case secret
+  case image
+  case file
+
+  var titleKey: String {
+    switch self {
+    case .text:
+      return "card_kind_text"
+    case .link:
+      return "card_kind_link"
+    case .code:
+      return "card_kind_code"
+    case .secret:
+      return "card_kind_secret"
+    case .image:
+      return "card_kind_image"
+    case .file:
+      return "card_kind_file"
+    }
+  }
+}
+
+/// Classifies a clipboard entry into a card kind from existing decorator data only.
+/// No persisted fields are added and no regexes are compiled per item.
+enum CardClassifier {
+  private static let secretPrefixes = [
+    "ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "glpat-",
+    "sk-", "sk_live_", "sk_test_", "pk_live_", "pk_test_",
+    "eyJ", "ssh-rsa", "ssh-ed25519", "ecdsa-sha2-", "AKIA",
+    "xoxb-", "xoxp-", "AIza"
+  ]
+
+  private static let commandPrefixes = [
+    "$ ", "#!/", "sudo ", "ssh ", "scp ", "curl ", "wget ",
+    "docker ", "kubectl ", "git ", "npm ", "pnpm ", "yarn ",
+    "brew ", "systemctl ", "python ", "python3 ", "node "
+  ]
+
+  private static let codeMarkers = [
+    "{", "}", "=>", "==", "!=", "func ", "def ", "class ", "struct ",
+    "import ", "const ", "let ", "var ", "return ", "();", "</"
+  ]
+
+  static func classify(_ item: HistoryItemDecorator) -> CardKind {
+    if item.hasImage {
+      return .image
+    }
+    if item.hasFileURLs {
+      return .file
+    }
+    let preview = item.previewText.string
+    if preview.isEmpty {
+      return classify(text: item.title[...])
+    }
+    return classify(text: preview[...])
+  }
+
+  static func classify(text raw: Substring) -> CardKind {
+    let trimmed = raw.drop(while: { $0.isWhitespace })
+    guard !trimmed.isEmpty else {
+      return .text
+    }
+    let prefix = trimmed.prefix(512)
+    let firstLine = prefix.prefix(while: { !$0.isNewline }).drop(while: { $0 == " " || $0 == "\t" })
+
+    if firstLine.hasPrefix("http://") || firstLine.hasPrefix("https://") {
+      return .link
+    }
+
+    for token in secretPrefixes where firstLine.hasPrefix(token) || prefix.hasPrefix(token) {
+      return .secret
+    }
+
+    for command in commandPrefixes where firstLine.hasPrefix(command) {
+      return .code
+    }
+
+    if prefix.contains(where: \.isNewline) {
+      for marker in codeMarkers where prefix.contains(marker) {
+        return .code
+      }
+    }
+
+    return .text
+  }
+}
+
+// MARK: - Category filter state (pure UI, never persisted)
+
+enum CardCategory: String, CaseIterable, Identifiable, Hashable {
+  case all
+  case pinned
+  case links
+  case secrets
+  case images
+
+  var id: String { rawValue }
+
+  var titleKey: String {
+    switch self {
+    case .all:
+      return "card_category_all"
+    case .pinned:
+      return "card_category_pinned"
+    case .links:
+      return "card_category_links"
+    case .secrets:
+      return "card_category_secrets"
+    case .images:
+      return "card_category_images"
+    }
+  }
+}
+
+struct CardListSignature: Hashable {
+  var category: CardCategory
+  var query: String
+  var pinnedCount: Int
+  var unpinnedCount: Int
+  var pinnedFirst: UUID?
+  var pinnedLast: UUID?
+  var unpinnedFirst: UUID?
+  var unpinnedLast: UUID?
+
+  init(
+    category: CardCategory,
+    query: String,
+    pinned: [HistoryItemDecorator],
+    unpinned: [HistoryItemDecorator]
+  ) {
+    self.category = category
+    self.query = query
+    self.pinnedCount = pinned.count
+    self.unpinnedCount = unpinned.count
+    self.pinnedFirst = pinned.first?.id
+    self.pinnedLast = pinned.last?.id
+    self.unpinnedFirst = unpinned.first?.id
+    self.unpinnedLast = unpinned.last?.id
+  }
+}
+
+/// Memoizes the category-filtered card list so the filter only runs when the
+/// category, query, or rendered history snapshot changes — never inside `body`
+/// for every re-render of a 40,000-item search result.
+final class CardFilterCache {
+  private var lastSignature: CardListSignature?
+  private var cached: [HistoryItemDecorator] = []
+
+  func resolve(
+    _ signature: CardListSignature,
+    build: () -> [HistoryItemDecorator]
+  ) -> [HistoryItemDecorator] {
+    if lastSignature == signature {
+      return cached
+    }
+    let result = build()
+    lastSignature = signature
+    cached = result
+    return result
+  }
+}
+
+enum CardListBuilder {
+  static func build(
+    pinned: [HistoryItemDecorator],
+    unpinned: [HistoryItemDecorator],
+    category: CardCategory
+  ) -> [HistoryItemDecorator] {
+    switch category {
+    case .all:
+      return pinned + unpinned
+    case .pinned:
+      return pinned
+    case .links:
+      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .link }
+    case .secrets:
+      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .secret }
+    case .images:
+      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .image }
+    }
+  }
+
+  private static func filter(
+    pinned: [HistoryItemDecorator],
+    unpinned: [HistoryItemDecorator],
+    where predicate: (HistoryItemDecorator) -> Bool
+  ) -> [HistoryItemDecorator] {
+    pinned.filter(predicate) + unpinned.filter(predicate)
+  }
+}
+
+/// Shared, view-only state for the dock: category filter, search-in-flight flag,
+/// storage error banner and the snapshot used for horizontal keyboard navigation.
+@Observable
+final class CardStripState {
+  static let shared = CardStripState()
+
+  var category: CardCategory = .all
+  var isSearching = false
+  var storageError: String?
+
+  private(set) var visibleItems: [HistoryItemDecorator] = []
+  private(set) var visibleCount = 0
+
+  func updateVisible(items: [HistoryItemDecorator]) {
+    visibleItems = items
+    visibleCount = items.count
+  }
+
+  /// Moves the selection to the next/previous card in the currently visible
+  /// (category-filtered) strip, wrapping around like a horizontal carousel.
+  func stepSelection(delta: Int, appState: AppState) {
+    let items = visibleItems
+    guard !items.isEmpty else {
+      return
+    }
+    let navigator = appState.navigator
+    navigator.isKeyboardNavigating = true
+    if let lead = navigator.leadHistoryItem,
+       let index = items.firstIndex(where: { $0.id == lead.id }) {
+      let nextIndex = (index + delta + items.count) % items.count
+      navigator.select(item: items[nextIndex])
+    } else {
+      navigator.select(item: delta >= 0 ? items[0] : items[items.count - 1])
+    }
+  }
+}
+
+// MARK: - Single card
+
+struct HistoryCardView: View {
+  let item: HistoryItemDecorator
+
+  @Environment(AppState.self) private var appState
+  @Environment(ModifierFlags.self) private var modifierFlags
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Default(.showHexColorSwatch) private var showHexColorSwatch
+
+  @State private var isHovering = false
+
+  private static let relativeFormatter = RelativeDateTimeFormatter()
+  private static let bodyCharacterLimit = 600
+
+  private var kind: CardKind {
+    CardClassifier.classify(item)
+  }
+
+  private var relativeTime: String {
+    Self.relativeFormatter.localizedString(for: item.item.lastCopiedAt, relativeTo: Date())
+  }
+
+  private var bodyText: String {
+    let preview = item.previewText.string
+    if !preview.isEmpty {
+      return String(preview.prefix(Self.bodyCharacterLimit))
+    }
+    return item.title
+  }
+
+  private var hexSwatchColor: NSColor? {
+    guard showHexColorSwatch, !item.hasImage, !item.hasFileURLs else {
+      return nil
+    }
+    return NSColor(hexString: item.title.trimmingCharacters(in: .whitespacesAndNewlines))
+  }
+
+  private var maskedSecretText: String {
+    let trimmed = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty {
+      return "••••••••"
+    }
+    if isHovering || trimmed.count <= 8 {
+      return trimmed
+    }
+    return "\(trimmed.prefix(4))••••••••••••••••\(trimmed.suffix(4))"
+  }
+
+  private var visibleShortcut: String? {
+    let shortcuts = item.shortcuts
+    guard !shortcuts.isEmpty else {
+      return nil
+    }
+    let flags = modifierFlags.flags
+    let shortcut = shortcuts.first(where: { $0.isVisible(shortcuts, flags) }) ?? shortcuts.first
+    guard let description = shortcut?.description, !description.isEmpty else {
+      return nil
+    }
+    return description
+  }
+
+  var body: some View {
+    let kind = self.kind
+    let selected = item.isSelected
+    let shape = RoundedRectangle(cornerRadius: Popup.cardCornerRadius, style: .continuous)
+
+    VStack(spacing: 0) {
+      header(kind: kind).zIndex(1)
+      cardBody(kind: kind)
+      footer(kind: kind)
+    }
+    .frame(width: Popup.cardWidth, height: Popup.cardHeight)
+    .background(DockPalette.cardSurface(colorScheme))
+    .clipShape(shape)
+    .overlay {
+      shape.strokeBorder(
+        selected ? DockPalette.selectionRing(colorScheme) : DockPalette.cardBorder(colorScheme),
+        lineWidth: selected ? 2.5 : 1
+      )
+    }
+    .shadow(
+      color: selected
+        ? DockPalette.accent(colorScheme).opacity(colorScheme == .dark ? 0.34 : 0.24)
+        : Color.black.opacity(colorScheme == .dark ? 0.34 : 0.09),
+      radius: selected ? 14 : 9,
+      x: 0,
+      y: selected ? 12 : 6
+    )
+    .scaleEffect(selected && !reduceMotion ? 1.015 : 1, anchor: .bottom)
+    .offset(y: selected && !reduceMotion ? -5 : 0)
+    .animation(
+      reduceMotion
+        ? Animation.easeOut(duration: 0.12)
+        : Animation.spring(response: 0.28, dampingFraction: 0.84),
+      value: selected
+    )
+    .contentShape(shape)
+    .onHover { hovering in
+      isHovering = hovering
+    }
+    .onAppear {
+      item.ensureThumbnailImage()
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityIdentifier("copy-history-item")
+    .accessibilityLabel(Text(item.accessibilityLabel))
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityAction(named: Text(item.isPinned ? "history_item_unpin_action" : "history_item_pin_action")) {
+      appState.history.togglePin(item)
+    }
+    .accessibilityAction(named: Text("history_item_delete_action")) {
+      appState.history.delete(item)
+    }
+    .buttonAction(performSelect)
+    .hoverSelectionId(item.id)
+  }
+
+  private func performSelect() {
+    if NSEvent.modifierFlags.contains(.command) && appState.multiSelectionEnabled {
+      appState.navigator.addToSelection(item: item)
+    } else {
+      let flags = NSEvent.ModifierFlags.currentModifierFlags
+      Task {
+        appState.history.select(item, flags: flags)
+      }
+    }
+  }
+
+  // MARK: Header
+
+  private func header(kind: CardKind) -> some View {
+    ZStack(alignment: .bottomTrailing) {
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 5) {
+          if item.isPinned {
+            Circle()
+              .fill(DockPalette.pinFlag())
+              .frame(width: 7, height: 7)
+              .shadow(color: Color.black.opacity(0.14), radius: 0.75)
+          }
+          Text(LocalizedStringKey(kind.titleKey))
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+        }
+        Text(verbatim: relativeTime)
+          .font(.system(size: 11))
+          .opacity(0.88)
+          .lineLimit(1)
+      }
+      .foregroundStyle(.white)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 12)
+      .padding(.top, 9)
+
+      if item.application != nil {
+        Image(nsImage: item.applicationImage.nsImage)
+          .resizable()
+          .interpolation(.high)
+          .frame(width: 30, height: 30)
+          .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+          .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .strokeBorder(DockPalette.cardSurface(colorScheme), lineWidth: 2)
+          }
+          .shadow(color: Color.black.opacity(0.2), radius: 5, y: 4)
+          .offset(x: -10, y: 11)
+          .accessibilityHidden(true)
+      }
+    }
+    .frame(height: Popup.cardHeaderHeight)
+    .background(DockPalette.headerColor(for: kind, scheme: colorScheme))
+  }
+
+  // MARK: Body
+
+  @ViewBuilder
+  private func cardBody(kind: CardKind) -> some View {
+    ZStack(alignment: .topLeading) {
+      switch kind {
+      case .image:
+        imageBody
+      case .secret:
+        secretBody
+          .padding(.horizontal, 12)
+          .padding(.top, 15)
+          .padding(.bottom, 8)
+      default:
+        if let hexColor = hexSwatchColor {
+          colorSwatchBody(hexColor)
+            .padding(.horizontal, 12)
+            .padding(.top, 15)
+            .padding(.bottom, 8)
+        } else {
+          textBody(kind: kind)
+            .padding(.horizontal, 12)
+            .padding(.top, 15)
+            .padding(.bottom, 8)
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .frame(height: Popup.cardBodyHeight)
+    .clipped()
+  }
+
+  @ViewBuilder
+  private var imageBody: some View {
+    if let image = item.thumbnailImage {
+      Image(nsImage: image)
+        .resizable()
+        .aspectRatio(contentMode: .fill)
+        .frame(width: Popup.cardWidth, height: Popup.cardBodyHeight)
+        .clipped()
+    } else {
+      ZStack {
+        DockPalette.pillBackground(colorScheme)
+        Image(systemName: "photo")
+          .font(.system(size: 20, weight: .medium))
+          .foregroundStyle(DockPalette.fgMuted(colorScheme))
+      }
+      .frame(width: Popup.cardWidth, height: Popup.cardBodyHeight)
+    }
+  }
+
+  private var secretBody: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(verbatim: maskedSecretText)
+        .font(.system(size: 12, design: .monospaced))
+        .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+        .lineLimit(isHovering ? 4 : 2)
+        .truncationMode(.tail)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          DockPalette.pillBackground(colorScheme),
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+      if !isHovering {
+        Text(LocalizedStringKey("card_secret_note"))
+          .font(.system(size: 10.5))
+          .foregroundStyle(DockPalette.fgMuted(colorScheme))
+          .lineLimit(2)
+      }
+    }
+  }
+
+  private func textBody(kind: CardKind) -> some View {
+    let base: Text
+    if let attributed = item.attributedTitle {
+      base = Text(attributed)
+    } else {
+      base = Text(verbatim: bodyText)
+    }
+    return base
+      .font(kind == .code ? .system(size: 11.5, design: .monospaced) : .system(size: 12.5))
+      .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+      .lineSpacing(2)
+      .lineLimit(6)
+      .truncationMode(.tail)
+      .multilineTextAlignment(.leading)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+  }
+
+  private func colorSwatchBody(_ color: NSColor) -> some View {
+    let lines = bodyText.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+    let rest = lines.count > 1 ? String(lines[1]) : ""
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 9) {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .fill(Color(nsColor: color))
+          .frame(width: 28, height: 28)
+          .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .strokeBorder(Color.black.opacity(0.12), lineWidth: 1)
+          }
+        Text(verbatim: item.title)
+          .font(.system(size: 12.5, weight: .semibold))
+          .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+          .lineLimit(1)
+      }
+      if !rest.isEmpty {
+        Text(verbatim: rest)
+          .font(.system(size: 12.5))
+          .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+          .lineLimit(4)
+      }
+    }
+  }
+
+  // MARK: Footer
+
+  private func footer(kind: CardKind) -> some View {
+    HStack(spacing: 6) {
+      Text(verbatim: footerCountText(kind: kind))
+        .font(.system(size: 11))
+        .monospacedDigit()
+        .foregroundStyle(DockPalette.fgMuted(colorScheme))
+        .lineLimit(1)
+      Spacer(minLength: 0)
+      if let shortcut = visibleShortcut {
+        Text(verbatim: shortcut)
+          .font(.system(size: 10.5, weight: .medium))
+          .foregroundStyle(
+            item.isSelected ? DockPalette.accent(colorScheme) : DockPalette.fgSecondary(colorScheme)
+          )
+          .padding(.horizontal, 6)
+          .padding(.vertical, 3)
+          .background(
+            item.isSelected
+              ? DockPalette.accent(colorScheme).opacity(0.14)
+              : DockPalette.pillBackground(colorScheme),
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+          )
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.bottom, 6)
+    .frame(height: Popup.cardFooterHeight)
+  }
+
+  private func footerCountText(kind: CardKind) -> String {
+    switch kind {
+    case .image:
+      return item.imageSize ?? NSLocalizedString("card_kind_image", comment: "")
+    case .file:
+      let count = item.item.fileURLs.count
+      return String(format: NSLocalizedString("card_files_format", comment: ""), count)
+    default:
+      let count = item.text.count
+      return String(format: NSLocalizedString("card_chars_format", comment: ""), count)
+    }
+  }
+}
+
+// MARK: - Loading skeleton
+
+struct CardSkeletonView: View {
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var shimmer = false
+
+  private var shape: RoundedRectangle {
+    RoundedRectangle(cornerRadius: Popup.cardCornerRadius, style: .continuous)
+  }
+
+  var body: some View {
+    ZStack {
+      shape.fill(DockPalette.pillBackground(colorScheme))
+      if !reduceMotion {
+        shape
+          .fill(
+            LinearGradient(
+              colors: [
+                Color.clear,
+                DockPalette.cardSurface(colorScheme).opacity(0.75),
+                Color.clear
+              ],
+              startPoint: .leading,
+              endPoint: .trailing
+            )
+          )
+          .offset(x: shimmer ? Popup.cardWidth : -Popup.cardWidth)
+      }
+    }
+    .frame(width: Popup.cardWidth, height: Popup.cardHeight)
+    .clipShape(shape)
+    .onAppear {
+      guard !reduceMotion else { return }
+      withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
+        shimmer = true
+      }
+    }
+    .accessibilityHidden(true)
+  }
+}
