@@ -14,8 +14,9 @@ permissions:
 
 jobs:
   build:
-    # macos-14 标签已被 GitHub 下线（run 52704425772 注解：configuration not supported），改用 macos-15
-    runs-on: macos-15
+    # macos-14 标签已被 GitHub 下线（run 52704425772 注解：configuration not supported）；
+    # macos-15 排队 10 分钟未分配 runner（run 52704686469），改用 macos-latest
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
