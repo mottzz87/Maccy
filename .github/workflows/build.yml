@@ -14,11 +14,12 @@ permissions:
 
 jobs:
   build:
-    # 只打 Apple Silicon (arm64) 包：用 arm64 runner macos-26，
+    # 只打 Apple Silicon (arm64) 包：用 arm64 runner，
     # 不再用 Intel 池打通用二进制（主人 2026-12-30 定，T-1118）。
+    # macos-26 arm64 池容量不足、job 未被分配即取消（run 52718079217），改 macos-15（同为 arm64）。
     # 注：Xcode 26.6/Swift 6.3.3 全模块优化在 EarlyPerfInliner 崩溃（run 52707212334），
     # 构建时关 WMO 绕过（见下方 SWIFT_WHOLE_MODULE_OPTIMIZATION=NO）
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
