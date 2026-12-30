@@ -368,6 +368,44 @@ extension SharedStateTests {
       #expect(!history.items.contains(items[5]))
     }
 
+    @Test("Only most recent items are rendered, search covers full history")
+    func renderLimitWithFullSearch() async throws {
+      let savedSearchMode = Defaults[.searchMode]
+      Defaults[.searchMode] = .exact
+      defer { Defaults[.searchMode] = savedSearchMode }
+
+      let total = History.maxRenderedUnpinnedItems + 5
+      Defaults[.size] = total + 10
+      var oldest: HistoryItemDecorator?
+      var newest: HistoryItemDecorator?
+      for index in 0..<total {
+        let item = historyItem(index == 0 ? "needle-oldest" : "item-\(index)")
+        item.firstCopiedAt = Date(timeIntervalSince1970: TimeInterval(index))
+        item.lastCopiedAt = item.firstCopiedAt
+        let decorator = history.add(item)
+        if index == 0 { oldest = decorator }
+        newest = decorator
+      }
+
+      // Default (no search): only the most recent items are rendered /
+      // navigable, but the full history is still addressable.
+      #expect(history.unpinnedItems.count == History.maxRenderedUnpinnedItems)
+      #expect(history.items.count == History.maxRenderedUnpinnedItems)
+      #expect(history.unpinnedItems.first == newest)
+      #expect(!history.unpinnedItems.contains(oldest!))
+      #expect(history.itemsWithoutRenderLimit.count == total)
+      #expect(history.itemsWithoutRenderLimit.contains(oldest!))
+
+      // Search filters the full history, including items beyond the cap.
+      history.searchQuery = "needle-oldest"
+      try await Task.sleep(for: .milliseconds(500))
+      #expect(history.unpinnedItems == [oldest!])
+
+      history.searchQuery = ""
+      try await Task.sleep(for: .milliseconds(500))
+      #expect(history.unpinnedItems.count == History.maxRenderedUnpinnedItems)
+    }
+
     @Test("Re-adding bottom-most pinned item at full capacity")
     func readdingBottomMostPinnedItemAtFullCapacity() {
       // Regression test for a crash when re-copying (invoking) the bottom-most

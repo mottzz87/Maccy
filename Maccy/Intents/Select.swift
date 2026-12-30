@@ -20,9 +20,9 @@ struct Select: AppIntent, CustomIntentMigratedAppIntent {
 
   func perform() async throws -> some IntentResult & ReturnsValue<String> {
     let value = try await MainActor.run { () -> String in
-      let items = AppState.shared.history.items
+      let items = AppState.shared.history.itemsWithoutRenderLimit
       let index = number - positionOffset
-      guard items.count >= index else {
+      guard index >= 0 && index < items.count else {
         throw AppIntentError.notFound
       }
 

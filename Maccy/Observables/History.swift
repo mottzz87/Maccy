@@ -11,10 +11,21 @@ import SwiftData
 @Observable
 class History: ItemsContainer { // swiftlint:disable:this type_body_length
   static let shared = History()
+  /// Maximum number of unpinned items rendered (and keyboard-navigable) when
+  /// no search is active. Storage may hold far more items than this (e.g.
+  /// `historySize` raised via `defaults write`); rendering all of them makes
+  /// opening the popup slow. Searching still filters the full history, and
+  /// pinned items are always rendered in full.
+  static let maxRenderedUnpinnedItems = 1_000
   let logger = Logger(label: "org.p0deje.Maccy")
 
   var pasteStack: PasteStack?
 
+  /// Items shown in the popup list, in display order. This is also the
+  /// collection keyboard navigation traverses, so navigation can never
+  /// land on an item that is not rendered. With no active search the
+  /// unpinned part is capped at `maxRenderedUnpinnedItems` most recent
+  /// items; during search it contains every match from the full history.
   var items: ConcatenatedCollection<HistoryItemDecorator> {
     switch Defaults[.pinTo] {
     case .top:
@@ -23,10 +34,28 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       ConcatenatedCollection(unpinnedItems, pinnedItems)
     }
   }
+  /// Same ordering and search filtering as `items`, but without the render
+  /// cap. For non-UI consumers that must address the whole history
+  /// (App Intents) or update every item; not for rendering or navigation.
+  var itemsWithoutRenderLimit: ConcatenatedCollection<HistoryItemDecorator> {
+    switch Defaults[.pinTo] {
+    case .top:
+      ConcatenatedCollection(pinnedItems, unpinnedItemsWithoutRenderLimit)
+    case .bottom:
+      ConcatenatedCollection(unpinnedItemsWithoutRenderLimit, pinnedItems)
+    }
+  }
   var pinnedItems: [HistoryItemDecorator] {
     searchQuery.isEmpty ? allPinnedItems : filteredPinnedItems
   }
   var unpinnedItems: [HistoryItemDecorator] {
+    if searchQuery.isEmpty {
+      Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
+    } else {
+      filteredUnpinnedItems
+    }
+  }
+  private var unpinnedItemsWithoutRenderLimit: [HistoryItemDecorator] {
     searchQuery.isEmpty ? allUnpinnedItems : filteredUnpinnedItems
   }
   var availablePins: [String] { pinManager.availablePins }
@@ -115,7 +144,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     Task {
       for await _ in Defaults.updates(.imageMaxHeight, initial: false) {
-        for item in items {
+        for item in itemsWithoutRenderLimit {
           item.cleanupImages()
         }
       }
@@ -130,7 +159,10 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     pinManager.load(from: decorators)
     allUnpinnedItems = decorators.filter(\.isUnpinned)
     filteredPinnedItems = allPinnedItems
-    filteredUnpinnedItems = allUnpinnedItems
+    // While searchQuery is non-empty, unpinnedItems reads filteredUnpinnedItems
+    // before the search debounce fires. Keep that fallback render-capped too,
+    // so the first keystroke never renders the full history.
+    filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
 
     limitHistorySize(to: Defaults[.size])
 
@@ -526,9 +558,18 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     filteredPinnedItems = filteredItems(
       from: search.search(string: searchQuery, within: allPinnedItems)
     )
-    filteredUnpinnedItems = filteredItems(
-      from: search.search(string: searchQuery, within: allUnpinnedItems)
-    )
+    if searchQuery.isEmpty {
+      // Clear highlights from the previous query's matches (search() used to do
+      // this by returning every item for an empty string), then restore the
+      // same capped fallback as load() so the next search keystroke's debounce
+      // window does not render the full unpinned history either.
+      filteredUnpinnedItems.forEach { $0.highlight("", []) }
+      filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
+    } else {
+      filteredUnpinnedItems = filteredItems(
+        from: search.search(string: searchQuery, within: allUnpinnedItems)
+      )
+    }
 
     updateUnpinnedShortcuts()
   }
@@ -566,7 +607,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   private func updateTitlesForSpecialSymbols() {
-    for item in items where item.item.imageData == nil {
+    for item in itemsWithoutRenderLimit where item.item.imageData == nil {
       updateTitle(item: item, title: item.item.generateTitle())
     }
   }
