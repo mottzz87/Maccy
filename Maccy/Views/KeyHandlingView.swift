@@ -9,6 +9,12 @@ struct KeyHandlingView<Content: View>: View {
 
   @Environment(AppState.self) private var appState
 
+  /// Left/right arrow key codes (macOS virtual key codes).
+  private var isHorizontalArrowKey: Bool {
+    guard let event = NSApp.currentEvent else { return false }
+    return event.keyCode == 123 || event.keyCode == 124
+  }
+
   var body: some View {
     content()
       .onKeyPress { _ in
@@ -83,8 +89,16 @@ struct KeyHandlingView<Content: View>: View {
           guard NSApp.characterPickerWindow == nil else {
             return .ignored
           }
+          // Keep arrow keys usable for cursor movement while editing a search query.
+          if isHorizontalArrowKey && searchFocused && !searchQuery.isEmpty {
+            return .ignored
+          }
 
-          appState.navigator.highlightNext()
+          if isHorizontalArrowKey || CardStripState.shared.category != .all {
+            CardStripState.shared.stepSelection(delta: 1, appState: appState)
+          } else {
+            appState.navigator.highlightNext()
+          }
           return .handled
         case .moveToLast:
           guard NSApp.characterPickerWindow == nil else {
@@ -97,8 +111,15 @@ struct KeyHandlingView<Content: View>: View {
           guard NSApp.characterPickerWindow == nil else {
             return .ignored
           }
+          if isHorizontalArrowKey && searchFocused && !searchQuery.isEmpty {
+            return .ignored
+          }
 
-          appState.navigator.highlightPrevious()
+          if isHorizontalArrowKey || CardStripState.shared.category != .all {
+            CardStripState.shared.stepSelection(delta: -1, appState: appState)
+          } else {
+            appState.navigator.highlightPrevious()
+          }
           return .handled
         case .moveToFirst:
           guard NSApp.characterPickerWindow == nil else {
