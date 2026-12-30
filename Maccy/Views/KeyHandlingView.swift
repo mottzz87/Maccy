@@ -179,6 +179,12 @@ struct KeyHandlingView<Content: View>: View {
         case .togglePreview:
           appState.preview.togglePreview()
           return .handled
+        case .nextCategory:
+          CardStripState.shared.stepCategory(delta: 1)
+          return .handled
+        case .previousCategory:
+          CardStripState.shared.stepCategory(delta: -1)
+          return .handled
         default:
           ()
         }
@@ -194,5 +200,16 @@ struct KeyHandlingView<Content: View>: View {
 
         return .ignored
       }
+  }
+}
+
+extension CardStripState {
+  /// Switches to the next/previous category tab ("clipboard"),
+  /// wrapping around. Selection is clamped to the new list by
+  /// HistoryListView when the category changes.
+  func stepCategory(delta: Int) {
+    let categories = CardCategory.allCases
+    guard let index = categories.firstIndex(of: category) else { return }
+    category = categories[(index + delta + categories.count) % categories.count]
   }
 }

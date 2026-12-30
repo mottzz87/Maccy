@@ -58,9 +58,18 @@ struct StorageSettingsPane: View {
 
   @Default(.size) private var size
   @Default(.sortBy) private var sortBy
+  @Default(.historyRetention) private var historyRetention
 
   @State private var viewModel = ViewModel()
   @State private var storageSize = Storage.shared.size
+  @State private var showClearConfirmation = false
+
+  private var retentionSlider: Binding<Double> {
+    Binding(
+      get: { Double(historyRetention.sliderIndex) },
+      set: { historyRetention = HistoryRetention.fromSliderIndex(Int($0.rounded())) }
+    )
+  }
 
   private let sizeFormatter: NumberFormatter = {
     let formatter = NumberFormatter()
@@ -111,6 +120,51 @@ struct StorageSettingsPane: View {
         }
       }
 
+      Settings.Section(
+        bottomDivider: true,
+        label: { Text("Retention", tableName: "StorageSettings") }
+      ) {
+        VStack(alignment: .leading, spacing: 4) {
+          HStack {
+            Slider(value: retentionSlider, in: 0...4, step: 1)
+              .frame(width: 200)
+              .accessibilityLabel(Text("Retention", tableName: "StorageSettings"))
+              .accessibilityValue(Text(historyRetention.description))
+            Text(historyRetention.description)
+              .frame(width: 70, alignment: .leading)
+          }
+          HStack {
+            ForEach(HistoryRetention.allCases) { retention in
+              Text(retention.description)
+                .frame(maxWidth: .infinity, alignment: retention == .day ? .leading : .center)
+            }
+          }
+          .frame(width: 200)
+          .controlSize(.small)
+          .foregroundStyle(.gray)
+          Text("RetentionDescription", tableName: "StorageSettings")
+            .controlSize(.small)
+            .foregroundStyle(.gray)
+            .fixedSize(horizontal: false, vertical: true)
+          if historyRetention == .unlimited {
+            Label {
+              Text("RetentionUnlimitedWarning", tableName: "StorageSettings")
+                .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+              Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .controlSize(.small)
+            .foregroundStyle(.orange)
+          }
+          Button(role: .destructive) {
+            showClearConfirmation = true
+          } label: {
+            Text("ClearHistory", tableName: "StorageSettings")
+          }
+          .padding(.top, 4)
+        }
+      }
+
       Settings.Section(label: { Text("SortBy", tableName: "StorageSettings") }) {
         Picker("", selection: $sortBy) {
           ForEach(Sorter.By.allCases) { mode in
@@ -122,6 +176,21 @@ struct StorageSettingsPane: View {
         .help(Text("SortByTooltip", tableName: "StorageSettings"))
         .accessibilityLabel(Text("SortBy", tableName: "StorageSettings"))
       }
+    }
+    .alert(Text("clear_alert_message"), isPresented: $showClearConfirmation) {
+      Button(role: .destructive) {
+        Task { @MainActor in
+          History.shared.clear()
+          storageSize = Storage.shared.size
+        }
+      } label: {
+        Text("clear_alert_confirm")
+      }
+      Button(role: .cancel) {} label: {
+        Text("clear_alert_cancel")
+      }
+    } message: {
+      Text("clear_alert_comment")
     }
   }
 }

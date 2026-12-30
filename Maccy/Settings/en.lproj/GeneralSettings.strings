@@ -20,3 +20,9 @@
 "Regex" = "Regular expressions";
 "Mixed" = "Mixed";
 "NotificationsAndSounds" = "Notifications and sounds 􀱁";
+"NextCategory" = "Next clipboard:";
+"NextCategoryTooltip" = "Switch to the next category tab while the popup is open.\nDefault: ⌃Tab.";
+"PreviousCategory" = "Previous clipboard:";
+"PreviousCategoryTooltip" = "Switch to the previous category tab while the popup is open.\nDefault: ⌃⇧Tab.";
+"QuickPaste" = "Quick Paste:";
+"PlainTextModifier" = "Plain text modifier:";

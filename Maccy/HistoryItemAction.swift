@@ -7,60 +7,62 @@ enum HistoryItemAction {
   case paste
   case pasteWithoutFormatting
 
-  init(_ modifierFlags: NSEvent.ModifierFlags) {  // swiftlint:disable:this cyclomatic_complexity
+  /// Modifier for Quick Paste (modifier + 1...9) and for selecting an
+  /// item with Enter. Configurable in settings; Command by default.
+  static var quickPasteFlags: NSEvent.ModifierFlags {
+    Defaults[.quickPasteModifier].flags
+  }
+
+  /// The other base modifier: whichever of Command/Option is not the
+  /// Quick Paste modifier (Command when Quick Paste is Control).
+  static var alternateFlags: NSEvent.ModifierFlags {
+    quickPasteFlags == .command ? .option : .command
+  }
+
+  /// Base modifier that pastes (the other one copies), depending on
+  /// the "paste automatically" setting.
+  static var pasteBaseFlags: NSEvent.ModifierFlags {
+    Defaults[.pasteByDefault] ? quickPasteFlags : alternateFlags
+  }
+
+  static var copyFlags: NSEvent.ModifierFlags {
+    Defaults[.pasteByDefault] ? alternateFlags : quickPasteFlags
+  }
+
+  /// Extra modifier that toggles formatting when added to the paste
+  /// base modifier. Configurable in settings; Shift by default.
+  static var plainTextFlags: NSEvent.ModifierFlags {
+    Defaults[.plainTextModifier].flags
+  }
+
+  init(_ modifierFlags: NSEvent.ModifierFlags) {
+    let pasteBase = Self.pasteBaseFlags
+    let plainCombo = pasteBase.union(Self.plainTextFlags)
+
     switch modifierFlags {
-    case .command where !Defaults[.pasteByDefault]:
+    case Self.copyFlags:
       self = .copy
-    case .command where Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      self = .paste
-    case .command where Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      self = .pasteWithoutFormatting
-    case .option where !Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      self = .paste
-    case .option where !Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      self = .pasteWithoutFormatting
-    case .option where Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      self = .copy
-    case .option where Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      self = .copy
-    case [.option, .shift] where !Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      self = .pasteWithoutFormatting
-    case [.option, .shift] where !Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      self = .paste
-    case [.command, .shift] where Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      self = .pasteWithoutFormatting
-    case [.command, .shift] where Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      self = .paste
+    case pasteBase:
+      self = Defaults[.removeFormattingByDefault] ? .pasteWithoutFormatting : .paste
+    case plainCombo:
+      self = Defaults[.removeFormattingByDefault] ? .paste : .pasteWithoutFormatting
     default:
       self = .unknown
     }
   }
 
   var modifierFlags: NSEvent.ModifierFlags {
+    let pasteBase = Self.pasteBaseFlags
+    let plainCombo = pasteBase.union(Self.plainTextFlags)
+
     switch self {
-    case .copy where !Defaults[.pasteByDefault]:
-      return .command
-    case .paste where Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      return .command
-    case .pasteWithoutFormatting where Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      return .command
-    case .paste where !Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      return .option
-    case .pasteWithoutFormatting where !Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      return .option
-    case .copy where Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      return .option
-    case .copy where Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      return .option
-    case .pasteWithoutFormatting where !Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      return [.option, .shift]
-    case .paste where !Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      return [.option, .shift]
-    case .pasteWithoutFormatting where Defaults[.pasteByDefault] && !Defaults[.removeFormattingByDefault]:
-      return [.command, .shift]
-    case .paste where Defaults[.pasteByDefault] && Defaults[.removeFormattingByDefault]:
-      return [.command, .shift]
-    default:
+    case .copy:
+      return Self.copyFlags
+    case .paste:
+      return Defaults[.removeFormattingByDefault] ? plainCombo : pasteBase
+    case .pasteWithoutFormatting:
+      return Defaults[.removeFormattingByDefault] ? pasteBase : plainCombo
+    case .unknown:
       return []
     }
   }

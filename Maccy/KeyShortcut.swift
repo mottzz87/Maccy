@@ -9,9 +9,12 @@ struct KeyShortcut: Identifiable {
     guard let key = Key(character: character, virtualKeyCode: nil) else { return [] }
 
     return [
-      KeyShortcut(key: key),
-      KeyShortcut(key: key, modifierFlags: [.option]),
-      KeyShortcut(key: key, modifierFlags: [Defaults[.pasteByDefault] ? .command : .option, .shift])
+      KeyShortcut(key: key, modifierFlags: HistoryItemAction.quickPasteFlags),
+      KeyShortcut(key: key, modifierFlags: HistoryItemAction.alternateFlags),
+      KeyShortcut(
+        key: key,
+        modifierFlags: HistoryItemAction.pasteBaseFlags.union(HistoryItemAction.plainTextFlags)
+      )
     ]
   }
 
@@ -36,11 +39,14 @@ struct KeyShortcut: Identifiable {
       return true
     }
 
-    if modifierFlags == [.command], pressedModifierFlags.isEmpty {
+    // The first shortcut is the primary (Quick Paste) one shown by default.
+    let primaryFlags = all.first?.modifierFlags ?? [.command]
+
+    if modifierFlags == primaryFlags, pressedModifierFlags.isEmpty {
       return true
     }
 
-    if modifierFlags == [.command], !pressedModifierFlags.isEmpty,
+    if modifierFlags == primaryFlags, !pressedModifierFlags.isEmpty,
        !all.contains(where: { $0.id != id && $0.modifierFlags == pressedModifierFlags }) {
       return true
     }

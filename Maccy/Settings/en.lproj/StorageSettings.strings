@@ -12,3 +12,12 @@
 "FirstCopiedAt" = "Time of first copy";
 "NumberOfCopies" = "Number of copies";
 "SortByTooltip" = "Default: Time of last copy.";
+"Retention" = "Keep history:";
+"RetentionDay" = "Day";
+"RetentionWeek" = "Week";
+"RetentionMonth" = "Month";
+"RetentionYear" = "Year";
+"RetentionUnlimited" = "Unlimited";
+"RetentionDescription" = "Unpinned items older than this are deleted automatically. Pinned items are never deleted. The item count limit above still applies.";
+"RetentionUnlimitedWarning" = "Keeping history forever can use a lot of disk space over time.";
+"ClearHistory" = "Clear Clipboard History…";

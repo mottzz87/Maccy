@@ -12,3 +12,12 @@
 "FirstCopiedAt" = "首次复制时间";
 "NumberOfCopies" = "复制次数";
 "SortByTooltip" = "默认：上次复制时间。";
+"Retention" = "保留历史：";
+"RetentionDay" = "天";
+"RetentionWeek" = "周";
+"RetentionMonth" = "月";
+"RetentionYear" = "年";
+"RetentionUnlimited" = "无限";
+"RetentionDescription" = "超过保留时长的未置顶记录会被自动删除，置顶记录永不删除。上面的条数上限仍然生效。";
+"RetentionUnlimitedWarning" = "无限保留会随时间占用较多磁盘空间。";
+"ClearHistory" = "清除剪贴板历史…";
