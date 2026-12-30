@@ -223,7 +223,7 @@ class Popup {
         AppState.shared.navigator.select(item: item)
         let modifierFlags = NSEvent.ModifierFlags.currentModifierFlags
         Task { @MainActor in
-          AppState.shared.history.select(item, flags: modifierFlags)
+          AppState.shared.history.select(item, flags: modifierFlags, source: .quickPaste)
         }
         return nil
       }
@@ -252,7 +252,7 @@ class Popup {
     if state == .cycle && allModifiersReleased(event) {
       let modifierFlags = NSEvent.ModifierFlags.currentModifierFlags
       DispatchQueue.main.async {
-        AppState.shared.select(flags: modifierFlags)
+        AppState.shared.select(flags: modifierFlags, source: .hotkeyRelease)
       }
       return nil
     }

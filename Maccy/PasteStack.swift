@@ -7,7 +7,9 @@ class PasteStack: Identifiable, Hashable {
 
   static func initializeIfNeeded() {
     guard listener == nil else { return }
-    Accessibility.check()
+    AutoPasteLog.logger.notice(
+      "pasteStackInit axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public)"
+    )
 
     var pasteDown: Bool = false
     listener = NSEvent.addGlobalMonitorForEvents(matching: [.keyUp, .keyDown]) { event in

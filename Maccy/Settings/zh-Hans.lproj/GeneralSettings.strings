@@ -27,3 +27,13 @@
 "PreviousCategoryTooltip" = "托盘打开时切换到上一个分类。\n默认：⌃⇧Tab。";
 "QuickPaste" = "Quick Paste：";
 "PlainTextModifier" = "纯文本修饰键：";
+
+/* ISS-440 / T-1144: 辅助功能权限状态行 */
+"AccessibilityPermission" = "自动粘贴权限：";
+"AccessibilityGranted" = "已授权 ✅ 自动粘贴（⌘V）正常";
+"AccessibilityGrantedDetail" = "macOS 允许 Maccy 向前台应用发送 ⌘V。每次安装新的 ad-hoc 签名版本后，若自动粘贴失效，请到 系统设置 → 隐私与安全性 → 辅助功能 重新勾选 Maccy。";
+"AccessibilityNotGranted" = "未授权 ⚠️ 自动粘贴无法生效";
+"AccessibilityNotGrantedDetail" = "选中卡片仍会复制，但 macOS 会丢弃模拟的 ⌘V，直到在 系统设置 → 隐私与安全性 → 辅助功能 中勾选 Maccy。每次更新替换应用后都可能需要重新勾选。";
+"AccessibilityNeedsRelaunch" = "已授权，但需要重启 Maccy";
+"AccessibilityNeedsRelaunchDetail" = "Maccy 已在 系统设置 → 隐私与安全性 → 辅助功能 中勾选，但 macOS 本次运行尚未允许它发送按键。请退出并重新打开 Maccy。";
+"AccessibilityOpenSettings" = "打开辅助功能设置…";

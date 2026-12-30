@@ -52,9 +52,18 @@ nonisolated extension Defaults.Keys {
   static let menuIcon = Key<MenuIcon>("menuIcon", default: .maccy, suite: preferencesSuite)
   static let migrations = Key<[String: Bool]>("migrations", default: [:], suite: preferencesSuite)
   static let numberOfUsages = Key<Int>("numberOfUsages", default: 0, suite: preferencesSuite)
-  // Clicking a card always copies and pastes; keyboard selection (Enter)
-  // follows this preference. Default is paste (ISS-438 / T-1141).
+  // Plain selection (click, double-click, Return/Enter, Quick Paste) copies
+  // and pastes when this is on; the copy modifier (Option) still copies only.
+  // Default is paste (ISS-438 / T-1141, unified in ISS-440 / T-1144).
   static let pasteByDefault = Key<Bool>("pasteByDefault", default: true, suite: preferencesSuite)
+  // ISS-440 / T-1144: rate limit + opt-out for the "Accessibility permission
+  // missing" alert shown when the synthetic ⌘V is blocked.
+  static let accessibilityAlertLastShownAt = Key<Date>(
+    "accessibilityAlertLastShownAt", default: .distantPast, suite: preferencesSuite
+  )
+  static let accessibilityAlertSuppressed = Key<Bool>(
+    "accessibilityAlertSuppressed", default: false, suite: preferencesSuite
+  )
   static let pinOrder = Key<PinOrder>("pinOrder", default: PinOrder(), suite: preferencesSuite)
   static let pinTo = Key<PinsPosition>("pinTo", default: .top, suite: preferencesSuite)
   static let popupPosition = Key<PopupPosition>("popupPosition", default: .cursor, suite: preferencesSuite)

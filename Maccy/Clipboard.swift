@@ -120,21 +120,40 @@ class Clipboard {
     }
   }
 
+  /// The single auto-paste entry point shared by single click, double click,
+  /// Return/Enter and Quick Paste (ISS-440 / T-1144).
+  ///
+  /// The item is written to the clipboard first, so the content is never lost
+  /// even when the synthetic ⌘V cannot be delivered (e.g. Accessibility
+  /// permission missing — the user can then just press ⌘V).
+  @MainActor
+  func copyAndPaste(
+    _ item: HistoryItem?,
+    removeFormatting: Bool,
+    targetApplication: NSRunningApplication?,
+    source: SelectionSource
+  ) {
+    guard let item else { return }
+    copy(item, removeFormatting: removeFormatting)
+    pasteAfterPopupCloses(targetApplication: targetApplication, source: source)
+  }
+
   /// Pastes into the previously focused application once the popup panel has
   /// actually closed and that application is active again (ISS-438 / T-1141).
   ///
-  /// Root cause of the flaky click-to-paste: `History.select` used to call
-  /// `popup.close()` and post ⌘V in the same runloop turn. The panel is a
-  /// non-activating key window, so at that instant AppKit had not necessarily
-  /// handed key-window / activation back to the target app; the synthetic ⌘V
-  /// could be delivered to the closing Maccy panel or dropped entirely —
-  /// working or failing depending on timing.
+  /// `History.select` closes the popup and calls this in the same runloop turn.
+  /// The panel is a non-activating key window, so AppKit has to hand
+  /// key-window status back to the target app; posting ⌘V before that could
+  /// lose the event. Here we hand activation back to the recorded frontmost
+  /// application, wait (bounded) until it is frontmost again, then give AppKit
+  /// one more runloop turn so its key window is restored before posting ⌘V.
   ///
-  /// Here we hand activation back to the recorded frontmost application, wait
-  /// (bounded) until it is frontmost again, then give AppKit one more runloop
-  /// turn so its key window is restored before posting ⌘V.
+  /// Every step is logged on the `AutoPaste` channel (see `AutoPasteLog`).
   @MainActor
-  func pasteAfterPopupCloses(targetApplication: NSRunningApplication?) {
+  func pasteAfterPopupCloses(
+    targetApplication: NSRunningApplication?,
+    source: SelectionSource = .unknown
+  ) {
     let ownPID = ProcessInfo.processInfo.processIdentifier
     let target: NSRunningApplication? = {
       guard let app = targetApplication,
@@ -145,13 +164,20 @@ class Clipboard {
       return app
     }()
 
+    AutoPasteLog.logger.notice(
+      "autoPasteStart source=\(source.rawValue, privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) previousApp=\(target?.bundleIdentifier ?? "nil", privacy: .public) previousAppPid=\(target?.processIdentifier ?? -1, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
+    )
+
     if let target, !target.isActive {
-      target.activate(options: [.activateIgnoringOtherApps])
+      let activated = target.activate(options: [.activateIgnoringOtherApps])
+      AutoPasteLog.logger.notice(
+        "autoPasteActivate previousApp=\(target.bundleIdentifier ?? "nil", privacy: .public) returned=\(activated, privacy: .public)"
+      )
     }
 
     Task { @MainActor [weak self] in
+      var waitedMilliseconds = 0
       if let target {
-        var waitedMilliseconds = 0
         let timeoutMilliseconds = 300
         while waitedMilliseconds < timeoutMilliseconds {
           try? await Task.sleep(for: .milliseconds(20))
@@ -176,14 +202,20 @@ class Clipboard {
         // Unknown target: give AppKit a runloop turn to restore the previous
         // key window before posting ⌘V.
         try? await Task.sleep(for: .milliseconds(60))
+        waitedMilliseconds = 60
       }
-      self?.paste()
+      AutoPasteLog.logger.notice(
+        "autoPasteTarget source=\(source.rawValue, privacy: .public) waitedMs=\(waitedMilliseconds, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public) targetActive=\(target?.isActive ?? false, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
+      )
+      self?.paste(source: source)
     }
   }
 
   private static let pasteLogger = Logger(subsystem: "org.p0deje.Maccy", category: "Paste")
 
   /// Posts a synthetic ⌘V to the frontmost application.
+  ///
+  /// Based on https://github.com/Clipy/Clipy/blob/develop/Clipy/Sources/Services/PasteService.swift.
   ///
   /// Evidence logging (ISS-442 / T-1147): every attempt records the
   /// Accessibility trust state, the resolved key code / modifier flags,
@@ -193,16 +225,21 @@ class Clipboard {
   /// untrusted process failed silently (clipboard written, ⌘V dropped
   /// by the system, manual ⌘V still worked).
   ///
-  /// The event sequence now mirrors a physical ⌘V — explicit Command
+  /// The event sequence mirrors a physical ⌘V — explicit Command
   /// key-down/up around the V key — posted to the HID event tap, instead
   /// of a flags-only V event on the session tap, which some target apps
   /// ignore when no modifier key transition accompanies it.
   ///
-  /// Returns `false` (and shows a visible notification) when the process
-  /// is not Accessibility-trusted, instead of silently dropping the paste.
+  /// Returns `false` (and shows a visible alert, with the item already on the
+  /// clipboard) when the process is not Accessibility-trusted, instead of
+  /// silently dropping the paste.
+  @MainActor
   @discardableResult
-  func paste() -> Bool {
-    let trusted = Accessibility.check()
+  func paste(source: SelectionSource = .unknown) -> Bool {
+    // Without Accessibility / PostEvent access macOS drops the synthetic ⌘V
+    // silently. Never pretend it was sent: log it and tell the user what to do
+    // (the item is already on the clipboard) instead of failing quietly.
+    let trusted = Accessibility.isTrusted
     let frontmost = NSWorkspace.shared.frontmostApplication
     Self.pasteLogger.info(
       """
@@ -212,11 +249,11 @@ class Clipboard {
       """
     )
     guard trusted else {
-      Self.pasteLogger.warning("Paste aborted: process is not Accessibility-trusted; ⌘V would be dropped")
-      Notifier.notify(
-        body: NSLocalizedString("accessibility_alert_message", comment: ""),
-        sound: nil
+      AutoPasteLog.logger.error(
+        "pasteBlocked source=\(source.rawValue, privacy: .public) reason=accessibilityPermissionMissing axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) clipboardWritten=true"
       )
+      Self.pasteLogger.warning("Paste aborted: process is not Accessibility-trusted; ⌘V would be dropped")
+      Accessibility.reportBlockedPaste()
       return false
     }
 
@@ -236,18 +273,18 @@ class Clipboard {
       vCode = KeyChord.pasteKey.QWERTYKeyCode
     }
 
-    let source = CGEventSource(stateID: .combinedSessionState)
+    let eventSource = CGEventSource(stateID: .combinedSessionState)
     // Disable local keyboard events while pasting
-    source?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
-                                                       state: .eventSuppressionStateSuppressionInterval)
+    eventSource?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
+                                                           state: .eventSuppressionStateSuppressionInterval)
 
     // 55 = left Command key. Explicit modifier transitions make the
     // synthetic sequence indistinguishable from a physical ⌘V.
     let commandKeyCode: CGKeyCode = 55
-    let commandDown = CGEvent(keyboardEventSource: source, virtualKey: commandKeyCode, keyDown: true)
-    let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: true)
-    let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: vCode, keyDown: false)
-    let commandUp = CGEvent(keyboardEventSource: source, virtualKey: commandKeyCode, keyDown: false)
+    let commandDown = CGEvent(keyboardEventSource: eventSource, virtualKey: commandKeyCode, keyDown: true)
+    let keyVDown = CGEvent(keyboardEventSource: eventSource, virtualKey: vCode, keyDown: true)
+    let keyVUp = CGEvent(keyboardEventSource: eventSource, virtualKey: vCode, keyDown: false)
+    let commandUp = CGEvent(keyboardEventSource: eventSource, virtualKey: commandKeyCode, keyDown: false)
     commandDown?.flags = cmdFlag
     keyVDown?.flags = cmdFlag
     keyVUp?.flags = cmdFlag
@@ -266,6 +303,9 @@ class Clipboard {
       Paste events posted: count=\(events.count, privacy: .public) \
       vCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) tap=cghidEventTap
       """
+    )
+    AutoPasteLog.logger.notice(
+      "pasteDispatched source=\(source.rawValue, privacy: .public) keyCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public) tap=cghidEventTap"
     )
     return true
   }

@@ -57,13 +57,13 @@ class AppState: Sendable {
   }
 
   @MainActor
-  func select(flags modifierFlags: NSEvent.ModifierFlags) {
+  func select(flags modifierFlags: NSEvent.ModifierFlags, source: SelectionSource = .unknown) {
     if !navigator.selection.isEmpty {
       if navigator.isMultiSelectInProgress {
         navigator.isManualMultiSelect = false
         history.startPasteStack(selection: &navigator.selection, flags: modifierFlags)
       } else {
-        history.select(navigator.selection.first, flags: modifierFlags)
+        history.select(navigator.selection.first, flags: modifierFlags, source: source)
       }
     } else if let item = footer.selectedItem {
       // TODO: Use item.suppressConfirmation, but it's not updated!

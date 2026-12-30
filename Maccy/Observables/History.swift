@@ -8,6 +8,26 @@ import Sauce
 import Settings
 import SwiftData
 
+/// Where a selection came from. Only used to label the `AutoPaste` log lines so
+/// click, double-click, Return and Quick Paste can be told apart in Console.app
+/// (ISS-440 / T-1144).
+enum SelectionSource: String {
+  case singleClick
+  case doubleClick
+  case returnKey
+  case hotkeyRelease
+  case quickPaste
+  case unknown
+}
+
+/// What a selection does. Resolved in one place by
+/// `History.resolveSelectionAction(for:)` for every selection path.
+enum SelectionAction: String {
+  case copyOnly
+  case copyAndPaste
+  case copyAndPasteWithoutFormatting
+}
+
 @Observable
 class History: ItemsContainer { // swiftlint:disable:this type_body_length
   static let shared = History()
@@ -435,46 +455,29 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   func select(
     _ item: HistoryItemDecorator?,
     flags modifierFlags: NSEvent.ModifierFlags,
-    pasteAlways: Bool = false
+    source: SelectionSource = .unknown
   ) {
     guard let item else {
       return
     }
 
-    // Decide the action first so an unknown modifier combination never locks
-    // the re-entrancy guard.
-    enum SelectionAction {
-      case copyOnly
-      case copyAndPaste
-      case copyAndPasteWithoutFormatting
-    }
-
-    let action: SelectionAction
-    if modifierFlags.isEmpty {
-      if pasteAlways || Defaults[.pasteByDefault] {
-        action = Defaults[.removeFormattingByDefault]
-          ? .copyAndPasteWithoutFormatting
-          : .copyAndPaste
-      } else {
-        action = .copyOnly
-      }
-    } else {
-      switch HistoryItemAction(modifierFlags) {
-      case .copy:
-        action = .copyOnly
-      case .paste:
-        action = .copyAndPaste
-      case .pasteWithoutFormatting:
-        action = .copyAndPasteWithoutFormatting
-      case .unknown:
-        return
-      }
+    // One decision for every path: single click, double click, Return/Enter and
+    // Quick Paste (ISS-440 / T-1144). Unknown modifier combinations are ignored
+    // before the re-entrancy guard is taken so they can never lock it.
+    guard let action = Self.resolveSelectionAction(for: modifierFlags) else {
+      AutoPasteLog.logger.notice(
+        "selectionIgnored source=\(source.rawValue, privacy: .public) reason=unknownModifiers flags=\(modifierFlags.rawValue, privacy: .public)"
+      )
+      return
     }
 
     // A double-click delivers two taps: ignore any tap that arrives after a
     // selection for this popup session has already started, so the item is
     // copied and pasted exactly once (ISS-438 / T-1141).
     guard AppState.shared.popup.beginSelection() else {
+      AutoPasteLog.logger.notice(
+        "selectionIgnored source=\(source.rawValue, privacy: .public) reason=secondTapOfDoubleClick"
+      )
       return
     }
 
@@ -484,19 +487,60 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     AppState.shared.popup.close()
 
+    AutoPasteLog.logger.notice(
+      "selection source=\(source.rawValue, privacy: .public) action=\(action.rawValue, privacy: .public) flags=\(modifierFlags.rawValue, privacy: .public) pasteByDefault=\(Defaults[.pasteByDefault], privacy: .public) previousApp=\(targetApplication?.bundleIdentifier ?? "nil", privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
+    )
+
     switch action {
     case .copyOnly:
       Clipboard.shared.copy(item.item, removeFormatting: false)
     case .copyAndPaste:
-      Clipboard.shared.copy(item.item, removeFormatting: false)
-      Clipboard.shared.pasteAfterPopupCloses(targetApplication: targetApplication)
+      Clipboard.shared.copyAndPaste(
+        item.item,
+        removeFormatting: false,
+        targetApplication: targetApplication,
+        source: source
+      )
     case .copyAndPasteWithoutFormatting:
-      Clipboard.shared.copy(item.item, removeFormatting: true)
-      Clipboard.shared.pasteAfterPopupCloses(targetApplication: targetApplication)
+      Clipboard.shared.copyAndPaste(
+        item.item,
+        removeFormatting: true,
+        targetApplication: targetApplication,
+        source: source
+      )
     }
 
     Task {
       searchQuery = ""
+    }
+  }
+
+  /// The single copy/paste decision shared by click, double-click, Return/Enter
+  /// and Quick Paste (ISS-440 / T-1144):
+  /// - no modifier → copy and auto-paste (copy only if the user turned
+  ///   "Paste automatically" off in Settings → General)
+  /// - the copy modifier (Option by default) → copy only
+  /// - the paste modifier (Command by default) → copy and auto-paste
+  /// - paste modifier + plain-text modifier (Shift by default) → copy without
+  ///   formatting and auto-paste
+  /// - anything else → nil (ignore)
+  static func resolveSelectionAction(for modifierFlags: NSEvent.ModifierFlags) -> SelectionAction? {
+    if modifierFlags.isEmpty {
+      if Defaults[.pasteByDefault] {
+        return Defaults[.removeFormattingByDefault] ? .copyAndPasteWithoutFormatting : .copyAndPaste
+      }
+      return .copyOnly
+    }
+
+    switch HistoryItemAction(modifierFlags) {
+    case .copy:
+      return .copyOnly
+    case .paste:
+      return .copyAndPaste
+    case .pasteWithoutFormatting:
+      return .copyAndPasteWithoutFormatting
+    case .unknown:
+      return nil
     }
   }
 
@@ -526,7 +570,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       case .pasteWithoutFormatting:
         AppState.shared.popup.close()
         Clipboard.shared.copy(item.item, removeFormatting: true)
-        Clipboard.shared.paste()
+        Clipboard.shared.paste(source: .quickPaste)
       case .unknown:
         return
       }

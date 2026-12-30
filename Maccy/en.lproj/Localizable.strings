@@ -57,3 +57,11 @@
 "card_last_copy_format" = "Last %@";
 "menu_pause_monitoring" = "Pause Monitoring";
 "menu_resume_monitoring" = "Resume Monitoring";
+
+/* ISS-440 / T-1144: alert shown when a paste is blocked because Accessibility permission is missing */
+"auto_paste_blocked_title" = "Maccy cannot auto-paste yet: Accessibility permission is missing";
+"auto_paste_blocked_message" = "The item has been copied to the clipboard — press ⌘V to paste it.\n\nTo turn auto-paste back on, open System Settings → Privacy & Security → Accessibility and tick Maccy. If Maccy is already ticked but auto-paste still does not work, remove it with “−” and add it again.\n\nNote: this build is ad-hoc signed, so macOS treats every update as a new app and may ask you to tick Maccy again.";
+"auto_paste_blocked_post_event_message" = "The item has been copied to the clipboard — press ⌘V to paste it.\n\nMaccy is ticked in System Settings → Privacy & Security → Accessibility, but macOS has not yet allowed it to send keystrokes. Quit and reopen Maccy, then try again.";
+"auto_paste_open_settings" = "Open System Settings";
+"auto_paste_dismiss" = "OK";
+"auto_paste_do_not_show_again" = "Don't remind me again";

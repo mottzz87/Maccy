@@ -19,8 +19,55 @@ struct GeneralSettingsPane: View {
 
   @State private var updater = SoftwareUpdater()
 
+  /// Accessibility permission state shown at the top of the pane (ISS-440 /
+  /// T-1144). Refreshed whenever the pane appears and whenever the app becomes
+  /// active / a window becomes key again (e.g. after changing the tick in
+  /// System Settings).
+  @State private var accessibilityStatus: AccessibilityStatus = GeneralSettingsPane.currentAccessibilityStatus()
+
+  private enum AccessibilityStatus {
+    case granted
+    case notGranted
+    case needsRelaunch
+
+    var isGranted: Bool { self == .granted }
+  }
+
+  private static func currentAccessibilityStatus() -> AccessibilityStatus {
+    if Accessibility.isTrusted { return .granted }
+    if Accessibility.isAXTrusted { return .needsRelaunch }
+    return .notGranted
+  }
+
+  private func refreshAccessibilityStatus() {
+    accessibilityStatus = Self.currentAccessibilityStatus()
+  }
+
+  private var accessibilityStatusTitle: String {
+    switch accessibilityStatus {
+    case .granted: return AccessibilityStrings.settingsGranted
+    case .notGranted: return AccessibilityStrings.settingsNotGranted
+    case .needsRelaunch: return AccessibilityStrings.settingsNeedsRelaunch
+    }
+  }
+
+  private var accessibilityStatusDetail: String {
+    switch accessibilityStatus {
+    case .granted: return AccessibilityStrings.settingsGrantedDetail
+    case .notGranted: return AccessibilityStrings.settingsNotGrantedDetail
+    case .needsRelaunch: return AccessibilityStrings.settingsNeedsRelaunchDetail
+    }
+  }
+
   var body: some View {
     Settings.Container(contentWidth: 450) {
+      Settings.Section(
+        bottomDivider: true,
+        label: { Text(verbatim: AccessibilityStrings.settingsSectionTitle) }
+      ) {
+        accessibilityPermissionRow
+      }
+
       Settings.Section(title: "", bottomDivider: true) {
         LaunchAtLogin.Toggle {
           Text("LaunchAtLogin", tableName: "GeneralSettings")
@@ -158,6 +205,41 @@ struct GeneralSettingsPane: View {
           })
         }
       }
+    }
+  }
+
+  /// One row in Settings → General: Accessibility status (granted ✅ / not
+  /// granted ⚠️) plus a one-click jump to System Settings → Privacy & Security →
+  /// Accessibility. A card selection still copies without the grant — but
+  /// macOS drops the synthetic ⌘V, so the status must be visible.
+  private var accessibilityPermissionRow: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Image(systemName: accessibilityStatus.isGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+          .foregroundStyle(accessibilityStatus.isGranted ? Color.green : Color.orange)
+          .accessibilityHidden(true)
+        Text(verbatim: accessibilityStatusTitle)
+          .fontWeight(.semibold)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+      }
+      Text(verbatim: accessibilityStatusDetail)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      Button(AccessibilityStrings.settingsOpenButton) {
+        Accessibility.openSystemSettings()
+        refreshAccessibilityStatus()
+      }
+      .accessibilityIdentifier("accessibility-open-settings")
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .onAppear { refreshAccessibilityStatus() }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      refreshAccessibilityStatus()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+      refreshAccessibilityStatus()
     }
   }
 

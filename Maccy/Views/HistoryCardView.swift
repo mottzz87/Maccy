@@ -559,13 +559,18 @@ struct HistoryCardView: View {
       appState.navigator.addToSelection(item: item)
     } else {
       let flags = NSEvent.ModifierFlags.currentModifierFlags
-      // Run synchronously in the tap handler: deferring to a Task used to
-      // leave a gap in which a double-click's second tap could re-enter
-      // (or the panel could close first) and the paste could be dropped
-      // (ISS-438 / T-1141). A plain click/double-click always copies and
-      // pastes into the previously focused input.
+      // A double click arrives as two taps; the click count only labels the log
+      // line — the selection guard in `History.select` makes sure the item is
+      // copied and pasted once (ISS-438 / T-1141).
+      let source: SelectionSource = (NSApp.currentEvent?.clickCount ?? 1) >= 2
+        ? .doubleClick
+        : .singleClick
+      // Run synchronously in the tap handler so the panel does not close (or a
+      // double-click's second tap re-enter) before the selection starts
+      // (ISS-438 / T-1141). Click, double-click and Return all go through the
+      // same `History.select` → `Clipboard.copyAndPaste` path (ISS-440 / T-1144).
       MainActor.assumeIsolated {
-        appState.history.select(item, flags: flags, pasteAlways: flags.isEmpty)
+        appState.history.select(item, flags: flags, source: source)
       }
     }
   }
