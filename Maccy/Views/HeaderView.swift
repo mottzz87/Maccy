@@ -5,7 +5,6 @@ struct HeaderView: View {
   @State private var appState = AppState.shared
   @State private var stripState = CardStripState.shared
 
-  let controller: SlideoutController
   @FocusState.Binding var searchFocused: Bool
 
   @Environment(\.colorScheme) private var colorScheme
@@ -15,10 +14,6 @@ struct HeaderView: View {
     formatter.numberStyle = .decimal
     return formatter
   }()
-
-  var previewPlacement: SlideoutPlacement {
-    return controller.placement
-  }
 
   var body: some View {
     VStack(spacing: 8) {
@@ -38,25 +33,6 @@ struct HeaderView: View {
         Spacer(minLength: 0)
 
         scopePill
-
-        ToolbarButton {
-          controller.togglePreview()
-        } label: {
-          Image(
-            systemName: previewPlacement == .right
-              ? "sidebar.left" : "sidebar.right"
-          )
-          .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(DockPalette.fgSecondary(colorScheme))
-        }
-        .shortcutKeyHelp(
-          name: .togglePreview,
-          key: controller.state.isOpen ? "ClosePreview" : "OpenPreview",
-          tableName: "PreviewItemView",
-          replacementKey: "previewKey"
-        )
-        .frame(width: 28, height: 28)
-        .background(DockPalette.pillBackground(colorScheme), in: Circle())
       }
       .frame(height: 32)
     }

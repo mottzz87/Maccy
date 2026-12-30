@@ -46,6 +46,9 @@
 "card_scope_matches_format" = "全量命中 · %d";
 "card_chars_format" = "%d 字符";
 "card_files_format" = "%d 个文件";
+"card_copies_format" = "×%d";
+"card_copy_tooltip_single_format" = "复制时间：%@\n复制次数：%d";
+"card_copy_tooltip_first_last_format" = "首次复制：%@\n上次复制：%@\n复制次数：%d";
 "card_secret_note" = "UI 默认遮罩防旁窥 · 悬停查看";
 "card_empty_no_match" = "没有匹配的剪贴板卡片";
 "card_empty_reset" = "切回剪贴板";

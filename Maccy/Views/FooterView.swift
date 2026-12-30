@@ -61,7 +61,6 @@ struct FooterView: View {
       hint("card_hint_paste")
       hint("card_hint_plain")
       hint("card_hint_pin")
-      hint("card_hint_preview")
       hint("card_hint_esc")
     }
   }

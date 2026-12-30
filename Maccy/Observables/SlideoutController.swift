@@ -64,6 +64,12 @@ enum ResizingMode {
 
 @Observable
 class SlideoutController {
+  /// The right-hand preview sidebar is retired (ISS-427 / T-1125): metadata now
+  /// lives inside each card and the dock is full-width. Every entry point
+  /// (auto-open, toolbar/shortcut toggle) is gated behind this switch so the
+  /// panel never slides out and the old preview views stay compiled but dormant.
+  static let isPreviewEnabled = false
+
   let logger = Logger(label: "org.p0deje.Maccy")
   private static let animationDuration = 0.25
 
@@ -145,6 +151,8 @@ class SlideoutController {
   }
 
   func togglePreview(trigger: SlideoutToggleTrigger = .manual) {
+    guard Self.isPreviewEnabled else { return }
+
     if !state.isOpen {
       let navigator = AppState.shared.navigator
       guard navigator.leadHistoryItem != nil || navigator.pasteStackSelected else { return }
@@ -223,6 +231,7 @@ class SlideoutController {
   func startAutoOpen() {
     cancelAutoOpen()
 
+    guard Self.isPreviewEnabled else { return }
     guard Defaults[.openPreviewAutomatically] else { return }
     guard autoOpenEnabled else { return }
     guard !autoOpenSuppressed else { return }

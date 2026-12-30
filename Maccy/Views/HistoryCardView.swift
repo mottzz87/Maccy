@@ -346,7 +346,17 @@ struct HistoryCardView: View {
 
   @State private var isHovering = false
 
-  private static let relativeFormatter = RelativeDateTimeFormatter()
+  private static let relativeFormatter: RelativeDateTimeFormatter = {
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .abbreviated
+    return formatter
+  }()
+  private static let fullDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .medium
+    return formatter
+  }()
   private static let bodyCharacterLimit = 600
 
   private var kind: CardKind {
@@ -355,6 +365,40 @@ struct HistoryCardView: View {
 
   private var relativeTime: String {
     Self.relativeFormatter.localizedString(for: item.item.lastCopiedAt, relativeTo: Date())
+  }
+
+  /// Compact absolute time for the last copy: today shows time only (e.g. `19:32`),
+  /// older items add the month/day (e.g. `12/30 19:32`).
+  private var compactLastCopyText: String {
+    let date = item.item.lastCopiedAt
+    if Calendar.current.isDateInToday(date) {
+      return date.formatted(.dateTime.hour().minute())
+    }
+    return date.formatted(.dateTime.month().day().hour().minute())
+  }
+
+  private var copiesText: String {
+    String(format: NSLocalizedString("card_copies_format", comment: ""), item.item.numberOfCopies)
+  }
+
+  /// Full first/last copy timestamps and copy count for the hover tooltip.
+  private var copyTooltip: String {
+    let first = item.item.firstCopiedAt
+    let last = item.item.lastCopiedAt
+    let count = item.item.numberOfCopies
+    if abs(last.timeIntervalSince(first)) < 1 {
+      return String(
+        format: NSLocalizedString("card_copy_tooltip_single_format", comment: ""),
+        Self.fullDateFormatter.string(from: last),
+        count
+      )
+    }
+    return String(
+      format: NSLocalizedString("card_copy_tooltip_first_last_format", comment: ""),
+      Self.fullDateFormatter.string(from: first),
+      Self.fullDateFormatter.string(from: last),
+      count
+    )
   }
 
   private var bodyText: String {
@@ -441,6 +485,7 @@ struct HistoryCardView: View {
     .accessibilityElement(children: .ignore)
     .accessibilityIdentifier("copy-history-item")
     .accessibilityLabel(Text(item.accessibilityLabel))
+    .accessibilityValue(Text(verbatim: accessibilityMetaText(kind: kind)))
     .accessibilityAddTraits(selected ? .isSelected : [])
     .accessibilityAction(named: Text(item.isPinned ? "history_item_unpin_action" : "history_item_pin_action")) {
       appState.history.togglePin(item)
@@ -463,10 +508,34 @@ struct HistoryCardView: View {
     }
   }
 
+  /// Copy count, time and size summary exposed to VoiceOver alongside the title.
+  private func accessibilityMetaText(kind: CardKind) -> String {
+    let parts = [
+      copiesText,
+      compactLastCopyText,
+      footerCountText(kind: kind)
+    ]
+    return parts.joined(separator: ", ")
+  }
+
   // MARK: Header
 
   private func header(kind: CardKind) -> some View {
-    ZStack(alignment: .bottomTrailing) {
+    HStack(spacing: 8) {
+      if item.application != nil {
+        Image(nsImage: item.applicationImage.nsImage)
+          .resizable()
+          .interpolation(.high)
+          .frame(width: 26, height: 26)
+          .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+          .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+              .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
+          }
+          .shadow(color: Color.black.opacity(0.18), radius: 3, y: 2)
+          .accessibilityHidden(true)
+      }
+
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 5) {
           if item.isPinned {
@@ -478,33 +547,30 @@ struct HistoryCardView: View {
           Text(LocalizedStringKey(kind.titleKey))
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
+            .truncationMode(.tail)
+          Spacer(minLength: 4)
+          Text(verbatim: relativeTime)
+            .font(.system(size: 10.5, weight: .medium))
+            .monospacedDigit()
+            .opacity(0.9)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .layoutPriority(1)
         }
-        Text(verbatim: relativeTime)
-          .font(.system(size: 11))
-          .opacity(0.88)
-          .lineLimit(1)
+        if let application = item.application {
+          Text(verbatim: application)
+            .font(.system(size: 11))
+            .opacity(0.92)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
       }
       .foregroundStyle(.white)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 12)
-      .padding(.top, 9)
-
-      if item.application != nil {
-        Image(nsImage: item.applicationImage.nsImage)
-          .resizable()
-          .interpolation(.high)
-          .frame(width: 30, height: 30)
-          .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-          .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-              .strokeBorder(DockPalette.cardSurface(colorScheme), lineWidth: 2)
-          }
-          .shadow(color: Color.black.opacity(0.2), radius: 5, y: 4)
-          .offset(x: -10, y: 11)
-          .accessibilityHidden(true)
-      }
     }
+    .padding(.horizontal, 12)
     .frame(height: Popup.cardHeaderHeight)
+    .frame(maxWidth: .infinity, alignment: .leading)
     .background(DockPalette.headerColor(for: kind, scheme: colorScheme))
   }
 
@@ -628,32 +694,67 @@ struct HistoryCardView: View {
   // MARK: Footer
 
   private func footer(kind: CardKind) -> some View {
-    HStack(spacing: 6) {
-      Text(verbatim: footerCountText(kind: kind))
-        .font(.system(size: 11))
-        .monospacedDigit()
-        .foregroundStyle(DockPalette.fgMuted(colorScheme))
-        .lineLimit(1)
-      Spacer(minLength: 0)
-      if let shortcut = visibleShortcut {
-        Text(verbatim: shortcut)
+    VStack(alignment: .leading, spacing: 3) {
+      HStack(spacing: 5) {
+        Image(systemName: "clock")
+          .font(.system(size: 9.5, weight: .medium))
+          .foregroundStyle(DockPalette.fgMuted(colorScheme))
+          .accessibilityHidden(true)
+        Text(verbatim: relativeTime)
+          .font(.system(size: 10.5))
+          .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+        Text(verbatim: "·")
+          .font(.system(size: 10.5))
+          .foregroundStyle(DockPalette.fgMuted(colorScheme))
+        Text(verbatim: compactLastCopyText)
+          .font(.system(size: 10.5))
+          .monospacedDigit()
+          .foregroundStyle(DockPalette.fgMuted(colorScheme))
+          .lineLimit(1)
+          .truncationMode(.tail)
+        Spacer(minLength: 2)
+        Text(verbatim: copiesText)
           .font(.system(size: 10.5, weight: .medium))
-          .foregroundStyle(
-            item.isSelected ? DockPalette.accent(colorScheme) : DockPalette.fgSecondary(colorScheme)
-          )
-          .padding(.horizontal, 6)
-          .padding(.vertical, 3)
-          .background(
-            item.isSelected
-              ? DockPalette.accent(colorScheme).opacity(0.14)
-              : DockPalette.pillBackground(colorScheme),
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-          )
+          .monospacedDigit()
+          .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+          .padding(.horizontal, 5)
+          .padding(.vertical, 1.5)
+          .background(DockPalette.pillBackground(colorScheme), in: Capsule())
+      }
+      .help(Text(verbatim: copyTooltip))
+
+      HStack(spacing: 6) {
+        Text(verbatim: footerCountText(kind: kind))
+          .font(.system(size: 11))
+          .monospacedDigit()
+          .foregroundStyle(DockPalette.fgMuted(colorScheme))
+          .lineLimit(1)
+        Spacer(minLength: 0)
+        if let shortcut = visibleShortcut {
+          Text(verbatim: shortcut)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(
+              item.isSelected ? DockPalette.accent(colorScheme) : DockPalette.fgSecondary(colorScheme)
+            )
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+              item.isSelected
+                ? DockPalette.accent(colorScheme).opacity(0.14)
+                : DockPalette.pillBackground(colorScheme),
+              in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+        }
       }
     }
     .padding(.horizontal, 12)
-    .padding(.bottom, 6)
-    .frame(height: Popup.cardFooterHeight)
+    .padding(.top, 3)
+    .padding(.bottom, 5)
+    .frame(height: Popup.cardFooterHeight, alignment: .top)
   }
 
   private func footerCountText(kind: CardKind) -> String {

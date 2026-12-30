@@ -42,22 +42,24 @@ class Popup {
   static let dockDefaultHeight: CGFloat = 312
   static let dockMinimumHeight: CGFloat = 280
   static let dockMaximumHeight: CGFloat = 360
-  static let dockMaximumWidth: CGFloat = 1_280
+  static let dockMaximumWidth: CGFloat = 1_400
   static let dockMinimumWidth: CGFloat = 720
-  static let cardWidth: CGFloat = 236
-  static let cardHeight: CGFloat = 204
+  /// Horizontal breathing room kept on both sides of the dock when it spans the screen.
+  static let dockSideMargin: CGFloat = 24
+  static let cardWidth: CGFloat = 256
+  static let cardHeight: CGFloat = 224
   static let cardHeaderHeight: CGFloat = 46
-  static let cardFooterHeight: CGFloat = 28
+  static let cardFooterHeight: CGFloat = 48
   static let cardBodyHeight: CGFloat = cardHeight - cardHeaderHeight - cardFooterHeight
   static let cardCornerRadius: CGFloat = 16
   static let cardSpacing: CGFloat = 12
   static let cardSelectedLift: CGFloat = 5
 
-  /// Bottom-docked width: leaves room for the preview sidebar to slide out to the
-  /// right without pushing the dock off-screen, capped at a comfortable wide dock.
+  /// Bottom-docked width: the card strip owns the whole dock now that the right
+  /// preview sidebar is disabled (ISS-427 / T-1125). Spans the screen minus a
+  /// small side margin on each edge, capped at a comfortable wide dock.
   static func dockWidth(forScreenWidth screenWidth: CGFloat) -> CGFloat {
-    let previewWidth = Defaults[.previewWidth]
-    let available = max(screenWidth - previewWidth, min(screenWidth, dockMinimumWidth))
+    let available = max(screenWidth - dockSideMargin * 2, min(screenWidth, dockMinimumWidth))
     return min(available, min(screenWidth, dockMaximumWidth))
   }
 
@@ -135,10 +137,6 @@ class Popup {
     var height = newHeight
 
     var minHeight = self.minimumHeight
-    // If the preview is non-empty make sure the window accommodates for it to be visible.
-    if AppState.shared.preview.state.isOpen && AppState.shared.navigator.leadSelection != nil {
-      minHeight = max(minHeight, Self.minimumPreviewHeight)
-    }
     minHeight = max(headerHeight + Self.verticalPadding, minHeight)
 
     height = max(height, minHeight)
