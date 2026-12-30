@@ -22,7 +22,7 @@ struct Select: AppIntent, CustomIntentMigratedAppIntent {
     let value = try await MainActor.run { () -> String in
       let items = AppState.shared.history.itemsWithoutRenderLimit
       let index = number - positionOffset
-      guard items.count >= index else {
+      guard index >= 0 && index < items.count else {
         throw AppIntentError.notFound
       }
 

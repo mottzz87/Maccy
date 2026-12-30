@@ -159,7 +159,10 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     pinManager.load(from: decorators)
     allUnpinnedItems = decorators.filter(\.isUnpinned)
     filteredPinnedItems = allPinnedItems
-    filteredUnpinnedItems = allUnpinnedItems
+    // While searchQuery is non-empty, unpinnedItems reads filteredUnpinnedItems
+    // before the search debounce fires. Keep that fallback render-capped too,
+    // so the first keystroke never renders the full history.
+    filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
 
     limitHistorySize(to: Defaults[.size])
 
@@ -555,9 +558,18 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     filteredPinnedItems = filteredItems(
       from: search.search(string: searchQuery, within: allPinnedItems)
     )
-    filteredUnpinnedItems = filteredItems(
-      from: search.search(string: searchQuery, within: allUnpinnedItems)
-    )
+    if searchQuery.isEmpty {
+      // Clear highlights from the previous query's matches (search() used to do
+      // this by returning every item for an empty string), then restore the
+      // same capped fallback as load() so the next search keystroke's debounce
+      // window does not render the full unpinned history either.
+      filteredUnpinnedItems.forEach { $0.highlight("", []) }
+      filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
+    } else {
+      filteredUnpinnedItems = filteredItems(
+        from: search.search(string: searchQuery, within: allUnpinnedItems)
+      )
+    }
 
     updateUnpinnedShortcuts()
   }
