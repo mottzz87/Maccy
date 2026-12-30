@@ -82,6 +82,7 @@ struct HeaderView: View {
     let active = stripState.category == category
     return Button {
       stripState.category = category
+      searchFocused = true
     } label: {
       HStack(spacing: 6) {
         Circle()

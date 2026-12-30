@@ -107,7 +107,10 @@ struct HistoryListView: View {
           if scenePhase == .active {
             searchFocused = true
             appState.navigator.isKeyboardNavigating = true
-            appState.navigator.select(item: appState.history.firstUnpinnedItem ?? appState.history.firstPinnedItem)
+            let firstCard = stripState.visibleItems.first
+              ?? appState.history.firstUnpinnedItem
+              ?? appState.history.firstPinnedItem
+            appState.navigator.select(item: firstCard)
             appState.preview.enableAutoOpen()
             appState.preview.resetAutoOpenSuppression()
             appState.preview.startAutoOpen()
