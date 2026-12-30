@@ -14,7 +14,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    # macos-14 标签已被 GitHub 下线（run 52704425772 注解：configuration not supported），改用 macos-15
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
