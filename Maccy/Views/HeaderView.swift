@@ -33,6 +33,8 @@ struct HeaderView: View {
         Spacer(minLength: 0)
 
         scopePill
+
+        headerActions
       }
       .frame(height: 32)
     }
@@ -127,6 +129,49 @@ struct HeaderView: View {
           : DockPalette.pillBackground(colorScheme),
         in: Capsule()
       )
+  }
+
+  private var headerActions: some View {
+    HStack(spacing: 6) {
+      headerActionButton(
+        systemName: "gearshape",
+        tooltip: Text("preferences"),
+        label: Text("preferences"),
+        identifier: "open-settings"
+      ) {
+        appState.openPreferences()
+      }
+
+      headerActionButton(
+        systemName: "power",
+        tooltip: Text("quit_tooltip"),
+        label: Text("quit"),
+        identifier: "quit-app"
+      ) {
+        appState.quit()
+      }
+    }
+  }
+
+  private func headerActionButton(
+    systemName: String,
+    tooltip: Text,
+    label: Text,
+    identifier: String,
+    action: @escaping @MainActor () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: systemName)
+        .font(.system(size: 12.5, weight: .medium))
+        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+        .frame(width: 28, height: 28)
+        .background(DockPalette.pillBackground(colorScheme), in: Circle())
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .help(tooltip)
+    .accessibilityLabel(label)
+    .accessibilityIdentifier(identifier)
   }
 
   private func errorBanner(_ message: String) -> some View {
