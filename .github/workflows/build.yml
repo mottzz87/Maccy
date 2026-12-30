@@ -14,9 +14,10 @@ permissions:
 
 jobs:
   build:
-    # macos-14 标签已被 GitHub 下线（run 52704425772 注解：configuration not supported）；
-    # macos-15 排队 10 分钟未分配 runner（run 52704686469），改用 macos-latest
-    runs-on: macos-latest
+    # macos-14 标签已被 GitHub 下线（2026-11-02 退役，run 52704425772 注解：configuration not supported）；
+    # macos-15 / macos-latest(arm64) 均排队 7-10 分钟未分配 runner（run 52704686469 / 52706059516），
+    # 改用 Intel 池 macos-26-intel（4 核/14GB，通用二进制构建不受宿主架构影响）
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
