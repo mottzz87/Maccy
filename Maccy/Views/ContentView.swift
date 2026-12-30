@@ -81,6 +81,8 @@ struct ContentView: View {
         scenePhase = .background
       }
     }
+    // Vertical mouse-wheel scroll drives the horizontal card strip (ISS-436 / T-1139).
+    .background(CardStripScrollWheelMonitor())
   }
 }
 
