@@ -8,6 +8,11 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   var statusBarButton: NSStatusBarButton?
   let onClose: () -> Void
 
+  // Explicit (nonisolated) deinit works around a Swift 6.3.3 / Xcode 26.6 compiler crash
+  // in the SIL EarlyPerfInliner pass on the synthesized MainActor-isolated deinit of this
+  // generic class when MACOSX_DEPLOYMENT_TARGET < 15.4 (swiftlang/swift#88173).
+  deinit {}
+
   override var isMovable: Bool {
     get { Defaults[.popupPosition] != .statusItem }
     set {}
