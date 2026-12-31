@@ -98,9 +98,20 @@ private nonisolated func keyboardFlowTapCallback(
   _ refcon: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
   guard let refcon else { return Unmanaged.passUnretained(event) }
+  // Swift 6: only Sendable values (addresses / raw value) may cross into the
+  // main-actor closure. The pointers are valid for the whole synchronous
+  // callback, so rebuilding them inside is safe.
+  let refconAddress = UInt(bitPattern: refcon)
+  let eventAddress = UInt(bitPattern: Unmanaged.passUnretained(event).toOpaque())
+  let typeRaw = type.rawValue
   let consumed: Bool = MainActor.assumeIsolated {
-    let tap = Unmanaged<KeyboardFlowTap>.fromOpaque(refcon).takeUnretainedValue()
-    return tap.handle(type: type, event: event)
+    guard let refconPointer = UnsafeMutableRawPointer(bitPattern: refconAddress),
+          let eventPointer = UnsafeMutableRawPointer(bitPattern: eventAddress) else {
+      return false
+    }
+    let tap = Unmanaged<KeyboardFlowTap>.fromOpaque(refconPointer).takeUnretainedValue()
+    let cgEvent = Unmanaged<CGEvent>.fromOpaque(eventPointer).takeUnretainedValue()
+    return tap.handle(type: CGEventType(rawValue: typeRaw) ?? .null, event: cgEvent)
   }
   return consumed ? nil : Unmanaged.passUnretained(event)
 }
