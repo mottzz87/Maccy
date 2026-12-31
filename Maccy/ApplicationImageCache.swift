@@ -7,10 +7,30 @@ class ApplicationImageCache {
   private var cache: [String: ApplicationImage] = [:]
 
   func getImage(item: HistoryItem) -> ApplicationImage {
-    guard let bundleIdentifier = bundleIdentifier(for: item) else {
+    if item.universalClipboard {
+      return image(for: universalClipboardIdentifier)
+    }
+
+    if let bundleIdentifier = item.application {
+      return image(for: bundleIdentifier)
+    }
+
+    return fallback
+  }
+
+  /// Icon for an application bundle identifier without reading the item's
+  /// clipboard contents (ISS-451 / T-1157). Used by `HistoryItemDecorator`'s
+  /// light init; the universal-clipboard check happens once contents are
+  /// loaded (`ensurePreviewTextLoaded()`).
+  func getImage(application bundleIdentifier: String?) -> ApplicationImage {
+    guard let bundleIdentifier else {
       return fallback
     }
 
+    return image(for: bundleIdentifier)
+  }
+
+  private func image(for bundleIdentifier: String) -> ApplicationImage {
     if let image = cache[bundleIdentifier] {
       return image
     }
@@ -19,17 +39,5 @@ class ApplicationImageCache {
     cache[bundleIdentifier] = image
 
     return image
-  }
-
-  private func bundleIdentifier(for item: HistoryItem) -> String? {
-    if item.universalClipboard {
-      return universalClipboardIdentifier
-    }
-
-    if let bundleIdentifier = item.application {
-      return bundleIdentifier
-    }
-
-    return nil
   }
 }

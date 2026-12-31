@@ -7,6 +7,27 @@ import Observation
 import Sauce
 import Settings
 import SwiftData
+import os
+
+/// Startup diagnostics (ISS-451 / T-1157). Inspect with:
+/// `log stream --predicate 'subsystem == "org.p0deje.Maccy" AND category == "Startup"'`
+/// or Console.app → filter category `Startup`.
+enum StartupLog {
+  static let logger = os.Logger(subsystem: "org.p0deje.Maccy", category: "Startup")
+}
+
+/// Value-type snapshot of one stored `HistoryItem`, used by the full-history
+/// index (ISS-451 / T-1157). Building it reads only scalar columns, never the
+/// `contents` relationship, so an index over 50k rows can be built in chunks
+/// without faulting 50k content rows on the main thread.
+nonisolated struct HistoryIndexEntry: Hashable, Sendable {
+  let persistentID: PersistentIdentifier
+  let title: String
+  let pin: String?
+  let firstCopiedAt: Date
+  let lastCopiedAt: Date
+  let numberOfCopies: Int
+}
 
 /// Where a selection came from. Only used to label the `AutoPaste` log lines so
 /// click, double-click, Return and Quick Paste can be told apart in Console.app
@@ -54,6 +75,25 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// card strip can reset its incremental render window.
   private(set) var loadGeneration = 0
 
+  /// Upper bound for the decorators materialized by a single `load()`.
+  /// `ContentView`'s `.task` calls `load()` while the tray is being created,
+  /// so the work has to stay bounded no matter how many rows are stored
+  /// (50,730 imported rows were fetched, decorated and trimmed in one go on
+  /// the main actor before ISS-451 / T-1157).
+  static let maxStartupWindow = 2_000
+  /// Upper bound for the decorators materialized for one search. The search
+  /// itself always runs over the full history.
+  static let maxSearchResultDecorators = 1_000
+  /// Rows per page while the full-history index is built.
+  static let indexPageSize = 1_000
+  /// Items per delete transaction while trimming / pruning.
+  static let trimChunkSize = 200
+  /// How many items one synchronous trim pass (inside `add()`) may delete
+  /// before the remainder is handed to the chunked background trim.
+  static let maxSynchronousTrim = 500
+  /// Bound for cached decorators kept for search hits.
+  static let maxCachedDecorators = 4_000
+
   let logger = Logger(label: "org.p0deje.Maccy")
 
   var pasteStack: PasteStack?
@@ -62,7 +102,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// collection keyboard navigation traverses, so navigation can never
   /// land on an item that is not rendered. With no active search the
   /// unpinned part is capped at `maxRenderedUnpinnedItems` most recent
-  /// items; during search it contains every match from the full history.
+  /// items; during search it contains the matches from the full history
+  /// (at most `maxSearchResultDecorators` materialized, ISS-451 / T-1157).
   var items: ConcatenatedCollection<HistoryItemDecorator> {
     switch Defaults[.pinTo] {
     case .top:
@@ -72,8 +113,11 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
   }
   /// Same ordering and search filtering as `items`, but without the render
-  /// cap. For non-UI consumers that must address the whole history
+  /// cap. For non-UI consumers that must address every loaded item
   /// (App Intents) or update every item; not for rendering or navigation.
+  /// Since ISS-451 / T-1157 only the bounded startup window (plus newly
+  /// copied items) is materialized in memory, so this is not the whole
+  /// stored history any more.
   var itemsWithoutRenderLimit: ConcatenatedCollection<HistoryItemDecorator> {
     switch Defaults[.pinTo] {
     case .top:
@@ -143,6 +187,26 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   private var filteredPinnedItems: [HistoryItemDecorator] = []
   private var filteredUnpinnedItems: [HistoryItemDecorator] = []
 
+  // MARK: Full-history index and decorator cache (ISS-451 / T-1157)
+
+  /// Metadata for every stored unpinned item, in display order. Built in
+  /// pages after the window is on screen; full-history search runs over it.
+  @ObservationIgnored
+  private var unpinnedIndex: [HistoryIndexEntry] = []
+  /// The `loadGeneration` the index was built for; `-1` until it is ready.
+  @ObservationIgnored
+  private(set) var indexGeneration = -1
+  @ObservationIgnored
+  private var indexBuildTask: Task<Void, Never>?
+  @ObservationIgnored
+  private var indexDirty = false
+  /// Decorators already created for stored items (window, pinned, search hits).
+  @ObservationIgnored
+  private var decoratorCache: [PersistentIdentifier: HistoryItemDecorator] = [:]
+
+  /// Whether `unpinnedIndex` covers the history loaded by the last `load()`.
+  var isFullHistoryIndexReady: Bool { indexGeneration == loadGeneration }
+
   @ObservationIgnored
   private var deferredHighlightItems: [HistoryItemDecorator] = []
 
@@ -207,50 +271,455 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
         }
       }
     }
+
+    // ISS-451 / T-1157: lowering the size cap in Settings trims the stored
+    // history in bounded chunks with yields instead of one main-thread burst.
+    Task {
+      for await _ in Defaults.updates(.size, initial: false) {
+        await limitHistorySizeToStoredCount(Defaults[.size])
+      }
+    }
+
+    Task {
+      for await _ in Defaults.updates(.maxDisplayedItems, initial: false) {
+        try? await load()
+      }
+    }
   }
 
+  /// Loads the history into memory in bounded form (ISS-451 / T-1157).
+  ///
+  /// Before, this fetched every stored `HistoryItem`, built a decorator for
+  /// each one (which faulted every `contents` relationship), and then deleted
+  /// everything beyond `Defaults[.size]` (default 200) one item at a time on
+  /// the main actor. With 50,730 imported rows that blocked the main thread
+  /// for minutes and would have discarded 50,530 of them.
+  ///
+  /// Now:
+  /// 1. only counts are read to apply the size cap (which is raised, never
+  ///    enforced by mass deletion at launch),
+  /// 2. pinned items and the most recent window (`maxRenderedUnpinnedItems`,
+  ///    capped at `maxStartupWindow`) are materialized as *light* decorators
+  ///    that do not touch `contents` until a card appears,
+  /// 3. retention is pruned through a storage query in bounded chunks,
+  /// 4. a full-history metadata index is built afterwards in pages, yielding
+  ///    between pages, so search still covers every stored item.
   @MainActor
   func load() async throws {
-    let descriptor = FetchDescriptor<HistoryItem>()
-    let results = try Storage.shared.context.fetch(descriptor)
-    let decorators = sorter.sort(results).map { HistoryItemDecorator($0) }
-    pinManager.load(from: decorators)
-    allUnpinnedItems = decorators.filter(\.isUnpinned)
+    let startedAt = Date()
+    let context = Storage.shared.context
+    let sortBy = Defaults[.sortBy]
+
+    let totalItems = try context.fetchCount(FetchDescriptor<HistoryItem>())
+    let pinnedCount = try context.fetchCount(
+      FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin != nil })
+    )
+    let storedUnpinned = max(0, totalItems - pinnedCount)
+
+    let raisedCap = reconcileSizeCap(storedUnpinned: storedUnpinned)
+
+    // Pinned items are rendered in full and are few in practice (the imported
+    // rows all have pin = null).
+    let pinnedModels = try context.fetch(
+      FetchDescriptor<HistoryItem>(
+        predicate: #Predicate<HistoryItem> { $0.pin != nil },
+        sortBy: [SortDescriptor(\HistoryItem.lastCopiedAt, order: .reverse)]
+      )
+    )
+    let pinnedDecorators = pinnedModels.map { HistoryItemDecorator($0, light: true) }
+
+    // Only the most recent window is materialized at launch.
+    let windowSize = min(Self.maxRenderedUnpinnedItems, Self.maxStartupWindow)
+    var windowDescriptor = FetchDescriptor<HistoryItem>(
+      predicate: #Predicate<HistoryItem> { $0.pin == nil },
+      sortBy: [Self.unpinnedSortDescriptor(sortBy)]
+    )
+    windowDescriptor.fetchLimit = windowSize
+    let windowModels = try context.fetch(windowDescriptor)
+    let windowDecorators = windowModels.map { HistoryItemDecorator($0, light: true) }
+
+    decoratorCache.removeAll(keepingCapacity: true)
+    for decorator in pinnedDecorators {
+      decoratorCache[decorator.item.persistentModelID] = decorator
+    }
+    for decorator in windowDecorators {
+      decoratorCache[decorator.item.persistentModelID] = decorator
+    }
+
+    pinManager.load(from: pinnedDecorators)
+    allUnpinnedItems = windowDecorators
     filteredPinnedItems = allPinnedItems
     // While searchQuery is non-empty, unpinnedItems reads filteredUnpinnedItems
     // before the search debounce fires. Keep that fallback render-capped too,
     // so the first keystroke never renders the full history.
     filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
+    unpinnedIndex.removeAll()
+    indexGeneration = -1
+    indexDirty = false
 
-    limitHistorySize(to: Defaults[.size])
     pruneExpiredItems()
 
     updateShortcuts()
     loadGeneration += 1
+    // The optional menu bar "recent copy" text reads the first item's text.
+    allUnpinnedItems.first?.ensurePreviewTextLoaded()
+    startFullHistoryIndexBuild(generation: loadGeneration)
+
+    let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+    StartupLog.logger.notice(
+      "load window=\(windowDecorators.count, privacy: .public) pinned=\(pinnedDecorators.count, privacy: .public) stored=\(totalItems, privacy: .public) storedUnpinned=\(storedUnpinned, privacy: .public) size=\(Defaults[.size], privacy: .public) raisedCap=\(raisedCap, privacy: .public) elapsedMs=\(elapsedMs, privacy: .public)"
+    )
+
     // Ensure that panel size is proper *after* loading all items.
     Task {
       AppState.shared.popup.needsResize = true
     }
   }
 
+  /// Sort order of unpinned items, matching `Sorter.bySortingAlgorithm`
+  /// (newest / most copied first).
+  @MainActor
+  private static func unpinnedSortDescriptor(_ by: Sorter.By) -> SortDescriptor<HistoryItem> {
+    switch by {
+    case .firstCopiedAt:
+      return SortDescriptor(\HistoryItem.firstCopiedAt, order: .reverse)
+    case .numberOfCopies:
+      return SortDescriptor(\HistoryItem.numberOfCopies, order: .reverse)
+    default:
+      return SortDescriptor(\HistoryItem.lastCopiedAt, order: .reverse)
+    }
+  }
+
+  /// The opposite order: what a size trim / retention prune removes first.
+  @MainActor
+  private static func unpinnedTrimSortDescriptor(_ by: Sorter.By) -> SortDescriptor<HistoryItem> {
+    switch by {
+    case .firstCopiedAt:
+      return SortDescriptor(\HistoryItem.firstCopiedAt, order: .forward)
+    case .numberOfCopies:
+      return SortDescriptor(\HistoryItem.numberOfCopies, order: .forward)
+    default:
+      return SortDescriptor(\HistoryItem.lastCopiedAt, order: .forward)
+    }
+  }
+
+  /// Keeps an already stored history instead of trimming it at launch
+  /// (ISS-451 / T-1157). `Defaults[.size]` defaults to 200; with 50,730
+  /// imported rows the old `load()` deleted 50,530 items one by one on the
+  /// main thread. The cap is raised to what is already stored (up to the
+  /// 100,000 maximum) and logged; the user can lower it again in
+  /// Settings → Storage, which trims in bounded chunks.
+  @MainActor
+  @discardableResult
+  private func reconcileSizeCap(storedUnpinned: Int) -> Bool {
+    let configured = max(1, Defaults[.size])
+    guard storedUnpinned > configured else { return false }
+
+    let raised = min(storedUnpinned, Self.maxDisplayedItemsLimit)
+    Defaults[.size] = raised
+    StartupLog.logger.notice(
+      "sizeCap historySize=\(configured, privacy: .public) raised=\(raised, privacy: .public) storedUnpinned=\(storedUnpinned, privacy: .public) reason=keep-existing-history"
+    )
+
+    if storedUnpinned > raised {
+      // More than the hard 100k ceiling: trim the overflow with yields.
+      Task { await self.limitHistorySizeToStoredCount(raised) }
+    }
+    return true
+  }
+
+  /// Deletes up to `limit` unpinned items in one transaction. With a `cutoff`,
+  /// only items last copied before it (retention prune); otherwise the oldest
+  /// items in the current sort order (size cap).
+  @MainActor
+  @discardableResult
+  private func deleteUnpinnedChunk(
+    cutoff: Date? = nil,
+    ascending: SortDescriptor<HistoryItem>,
+    limit: Int
+  ) -> Int {
+    guard limit > 0 else { return 0 }
+    let context = Storage.shared.context
+    let descriptor: FetchDescriptor<HistoryItem>
+    if let cutoff {
+      descriptor = FetchDescriptor<HistoryItem>(
+        predicate: #Predicate<HistoryItem> { $0.pin == nil && $0.lastCopiedAt < cutoff },
+        sortBy: [ascending]
+      )
+    } else {
+      descriptor = FetchDescriptor<HistoryItem>(
+        predicate: #Predicate<HistoryItem> { $0.pin == nil },
+        sortBy: [ascending]
+      )
+    }
+    var limited = descriptor
+    limited.fetchLimit = limit
+    guard let models = try? context.fetch(limited), !models.isEmpty else { return 0 }
+
+    let deletedIDs = Set(models.map(\.persistentModelID))
+    for model in models {
+      model.contents.forEach(context.delete)
+      context.delete(model)
+    }
+    context.processPendingChanges()
+    try? context.save()
+    forgetInMemory(ids: deletedIDs)
+    return models.count
+  }
+
+  /// Drops deleted items from the in-memory window, the search index and the
+  /// decorator cache.
+  @MainActor
+  private func forgetInMemory(ids: Set<PersistentIdentifier>) {
+    guard !ids.isEmpty else { return }
+    allUnpinnedItems.removeAll { ids.contains($0.item.persistentModelID) }
+    filteredUnpinnedItems.removeAll { ids.contains($0.item.persistentModelID) }
+    for id in ids {
+      decoratorCache.removeValue(forKey: id)
+    }
+    if !unpinnedIndex.isEmpty {
+      unpinnedIndex.removeAll { ids.contains($0.persistentID) }
+    }
+  }
+
+  /// Brings the stored unpinned history down to `maxSize` items, oldest in the
+  /// current sort order first, in bounded chunks that yield between chunks so
+  /// the tray stays responsive (ISS-451 / T-1157).
+  @MainActor
+  func limitHistorySizeToStoredCount(_ maxSize: Int) async {
+    let target = max(0, maxSize)
+    let context = Storage.shared.context
+    let countDescriptor = FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin == nil })
+    guard var stored = try? context.fetchCount(countDescriptor), stored > target else { return }
+
+    let ascending = Self.unpinnedTrimSortDescriptor(Defaults[.sortBy])
+    var removed = 0
+    var nextProgressLog = 5_000
+    while stored > target {
+      if Task.isCancelled { break }
+      let chunk = min(stored - target, Self.trimChunkSize)
+      let deleted = deleteUnpinnedChunk(ascending: ascending, limit: chunk)
+      if deleted == 0 { break }
+      stored -= deleted
+      removed += deleted
+      if removed >= nextProgressLog {
+        StartupLog.logger.notice(
+          "sizeTrim progress removed=\(removed, privacy: .public) remaining=\(stored, privacy: .public) target=\(target, privacy: .public)"
+        )
+        nextProgressLog += 5_000
+      }
+      await Task.yield()
+    }
+    if removed > 0 {
+      StartupLog.logger.notice(
+        "sizeTrim removed=\(removed, privacy: .public) target=\(target, privacy: .public) remaining=\(stored, privacy: .public)"
+      )
+    }
+  }
+
+  /// Enforces the size cap after a new item was copied. Only a handful of
+  /// items above the cap is removed synchronously; anything larger is handed
+  /// to `limitHistorySizeToStoredCount`.
   @MainActor
   private func limitHistorySize(to maxSize: Int) {
-    if allUnpinnedItems.count >= maxSize {
-      allUnpinnedItems[maxSize...].forEach(delete)
+    let target = max(0, maxSize)
+    let context = Storage.shared.context
+    let countDescriptor = FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin == nil })
+    guard var stored = try? context.fetchCount(countDescriptor), stored > target else { return }
+
+    let ascending = Self.unpinnedTrimSortDescriptor(Defaults[.sortBy])
+    var removed = 0
+    while stored > target, removed < Self.maxSynchronousTrim {
+      let chunk = min(stored - target, Self.trimChunkSize)
+      let deleted = deleteUnpinnedChunk(ascending: ascending, limit: chunk)
+      if deleted == 0 { break }
+      stored -= deleted
+      removed += deleted
+    }
+    if removed > 0 {
+      StartupLog.logger.notice(
+        "sizeTrim removed=\(removed, privacy: .public) target=\(target, privacy: .public) remaining=\(stored, privacy: .public)"
+      )
+    }
+    if stored > target {
+      Task { await self.limitHistorySizeToStoredCount(target) }
     }
   }
 
   /// Deletes unpinned items older than the configured retention
   /// (Paste-style day/week/month/year). Pinned items never expire.
+  /// Works on a storage query rather than the in-memory window so items that
+  /// were never materialized expire as well (ISS-451 / T-1157).
   @MainActor
   func pruneExpiredItems(now: Date = .now) {
     let retention = Defaults[.historyRetention]
-    guard retention.maxAge != nil else { return }
+    guard let maxAge = retention.maxAge else { return }
+    let cutoff = now.addingTimeInterval(-maxAge)
+    let ascending = SortDescriptor(\HistoryItem.lastCopiedAt, order: .forward)
 
-    let expired = allUnpinnedItems.filter {
-      retention.isExpired(lastCopiedAt: $0.item.lastCopiedAt, now: now)
+    var removed = 0
+    while removed < Self.maxSynchronousTrim {
+      let deleted = deleteUnpinnedChunk(cutoff: cutoff, ascending: ascending, limit: Self.trimChunkSize)
+      if deleted == 0 { break }
+      removed += deleted
     }
-    expired.forEach(delete)
+    if removed > 0 {
+      StartupLog.logger.notice("retentionPrune removed=\(removed, privacy: .public)")
+    }
+    if hasExpiredUnpinned(cutoff: cutoff) {
+      // Huge history with a very short retention: continue with yields.
+      Task { await self.pruneExpiredItemsChunked(cutoff: cutoff) }
+    }
+  }
+
+  private func hasExpiredUnpinned(cutoff: Date) -> Bool {
+    let descriptor = FetchDescriptor<HistoryItem>(
+      predicate: #Predicate<HistoryItem> { $0.pin == nil && $0.lastCopiedAt < cutoff }
+    )
+    return ((try? Storage.shared.context.fetchCount(descriptor)) ?? 0) > 0
+  }
+
+  @MainActor
+  private func pruneExpiredItemsChunked(cutoff: Date) async {
+    let ascending = SortDescriptor(\HistoryItem.lastCopiedAt, order: .forward)
+    while !Task.isCancelled {
+      let deleted = deleteUnpinnedChunk(cutoff: cutoff, ascending: ascending, limit: Self.trimChunkSize)
+      if deleted == 0 { break }
+      await Task.yield()
+    }
+  }
+
+  // MARK: - Full-history index (ISS-451 / T-1157)
+
+  /// Builds the metadata index used for full-history search in pages after
+  /// the window is on screen. A private `ModelContext` per page keeps the
+  /// placeholder objects out of `mainContext`.
+  @MainActor
+  private func startFullHistoryIndexBuild(generation: Int) {
+    indexBuildTask?.cancel()
+    indexBuildTask = Task { [weak self] in
+      await self?.buildFullHistoryIndex(generation: generation)
+    }
+  }
+
+  @MainActor
+  private func buildFullHistoryIndex(generation: Int) async {
+    let startedAt = Date()
+    var entries: [HistoryIndexEntry] = []
+    var offset = 0
+
+    // Pages are read in storage order (no ORDER BY: sorting every 1,000-row
+    // page over 50k rows is ~30x slower than one in-memory sort at the end)
+    // and only metadata columns are materialized: no `contents` is faulted.
+    while !Task.isCancelled {
+      var descriptor = FetchDescriptor<HistoryItem>(
+        predicate: #Predicate<HistoryItem> { $0.pin == nil }
+      )
+      descriptor.fetchOffset = offset
+      descriptor.fetchLimit = Self.indexPageSize
+      let pageContext = ModelContext(Storage.shared.container)
+      let page = (try? pageContext.fetch(descriptor)) ?? []
+      if page.isEmpty { break }
+      for item in page {
+        entries.append(HistoryIndexEntry(
+          persistentID: item.persistentModelID,
+          title: item.title,
+          pin: item.pin,
+          firstCopiedAt: item.firstCopiedAt,
+          lastCopiedAt: item.lastCopiedAt,
+          numberOfCopies: item.numberOfCopies
+        ))
+      }
+      offset += page.count
+      if page.count < Self.indexPageSize { break }
+      await Task.yield()
+    }
+
+    guard !Task.isCancelled, loadGeneration == generation else { return }
+    if indexDirty {
+      // Items were added or removed while the index was building.
+      indexDirty = false
+      startFullHistoryIndexBuild(generation: generation)
+      return
+    }
+    unpinnedIndex = sorter.sort(entries)
+    indexGeneration = generation
+    let indexedCount = unpinnedIndex.count
+    StartupLog.logger.notice(
+      "indexReady entries=\(indexedCount, privacy: .public) elapsedMs=\(Int(Date().timeIntervalSince(startedAt) * 1000), privacy: .public)"
+    )
+    if !searchQuery.isEmpty {
+      updateSearchResults()
+    }
+  }
+
+  /// Materializes the decorator for an index entry on demand (ISS-451 /
+  /// T-1157). Window items and pinned items are already in the cache.
+  @MainActor
+  private func decorator(for entry: HistoryIndexEntry) -> HistoryItemDecorator? {
+    if let cached = decoratorCache[entry.persistentID] {
+      return cached
+    }
+    let wantedID = entry.persistentID
+    var descriptor = FetchDescriptor<HistoryItem>(
+      predicate: #Predicate<HistoryItem> { $0.persistentModelID == wantedID }
+    )
+    descriptor.fetchLimit = 1
+    guard let model = try? Storage.shared.context.fetch(descriptor).first else {
+      return nil
+    }
+    let decorator = HistoryItemDecorator(model, light: true)
+    decoratorCache[entry.persistentID] = decorator
+    return decorator
+  }
+
+  @MainActor
+  private func insertIndexEntry(for item: HistoryItem) {
+    guard item.pin == nil else { return }
+    guard isFullHistoryIndexReady else {
+      indexDirty = true
+      return
+    }
+    let entry = HistoryIndexEntry(
+      persistentID: item.persistentModelID,
+      title: item.title,
+      pin: item.pin,
+      firstCopiedAt: item.firstCopiedAt,
+      lastCopiedAt: item.lastCopiedAt,
+      numberOfCopies: item.numberOfCopies
+    )
+    unpinnedIndex = sorter.sort(unpinnedIndex + [entry])
+  }
+
+  @MainActor
+  private func removeIndexEntry(for item: HistoryItem) {
+    guard isFullHistoryIndexReady else {
+      // A build is in flight over a snapshot that may still contain the item.
+      indexDirty = true
+      return
+    }
+    guard !unpinnedIndex.isEmpty else { return }
+    let id = item.persistentModelID
+    unpinnedIndex.removeAll { $0.persistentID == id }
+  }
+
+  /// The item no longer exists in storage (deleted or merged as a duplicate).
+  @MainActor
+  private func forgetStoredItem(_ item: HistoryItem) {
+    let id = item.persistentModelID
+    removeIndexEntry(for: item)
+    decoratorCache.removeValue(forKey: id)
+  }
+
+  @MainActor
+  private func trimDecoratorCache() {
+    guard decoratorCache.count > Self.maxCachedDecorators else { return }
+    var keep = Set<PersistentIdentifier>()
+    for item in allUnpinnedItems { keep.insert(item.item.persistentModelID) }
+    for item in allPinnedItems { keep.insert(item.item.persistentModelID) }
+    for item in filteredUnpinnedItems { keep.insert(item.item.persistentModelID) }
+    for item in filteredPinnedItems { keep.insert(item.item.persistentModelID) }
+    decoratorCache = decoratorCache.filter { keep.contains($0.key) }
   }
 
   @MainActor
@@ -292,6 +761,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
         }
       }
       deleteFromStorage(existingHistoryItem)
+      forgetStoredItem(existingHistoryItem)
     } else {
       Task {
         Notifier.notify(body: item.title, sound: .write)
@@ -316,7 +786,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     } else {
       itemDecorator = HistoryItemDecorator(item)
       insertUnpinned(itemDecorator)
+      insertIndexEntry(for: item)
     }
+    decoratorCache[item.persistentModelID] = itemDecorator
 
     if searchQuery.isEmpty {
       updateUnpinnedShortcuts()
@@ -361,6 +833,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       Storage.shared.context.processPendingChanges()
       try? Storage.shared.context.save()
     }
+    unpinnedIndex.removeAll()
+    decoratorCache.removeAll()
 
     Clipboard.shared.clear()
     AppState.shared.popup.close()
@@ -397,6 +871,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       Storage.shared.context.processPendingChanges()
       try? Storage.shared.context.save()
     }
+    unpinnedIndex.removeAll()
+    decoratorCache.removeAll()
 
     Clipboard.shared.clear()
     AppState.shared.popup.close()
@@ -415,6 +891,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       Storage.shared.context.processPendingChanges()
       try? Storage.shared.context.save()
     }
+    forgetStoredItem(item.item)
 
     pinManager.remove(item)
     allUnpinnedItems.removeAll { $0 == item }
@@ -657,8 +1134,10 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     if wasPinned {
       insertUnpinned(item)
+      insertIndexEntry(for: item.item)
     } else {
       allUnpinnedItems.removeAll { $0 == item }
+      removeIndexEntry(for: item.item)
     }
 
     searchQuery = ""
@@ -682,13 +1161,21 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     pinManager.updatePin(of: itemDecorator, to: pin)
     if !wasPinned && itemDecorator.isPinned {
       allUnpinnedItems.removeAll { $0 == itemDecorator }
+      removeIndexEntry(for: item)
     }
     updateShortcuts()
   }
 
   @MainActor
   private func findSimilarItem(_ item: HistoryItem) -> HistoryItem? {
-    if let duplicate = firstStoredItem(where: { $0.item != item && $0.item.supersedes(item) }) {
+    // Same title is required for `supersedes` to be true for text items (the
+    // title is derived from the content) and keeps the duplicate scan from
+    // faulting the `contents` of every loaded card on each copy (ISS-451 /
+    // T-1157). Image items whose title is still empty are compared as before.
+    if let duplicate = firstStoredItem(where: {
+      $0.item != item && ($0.item.title == item.title || $0.item.title.isEmpty || item.title.isEmpty)
+        && $0.item.supersedes(item)
+    }) {
       return duplicate.item
     }
 
@@ -717,13 +1204,53 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       // window does not render the full unpinned history either.
       filteredUnpinnedItems.forEach { $0.highlight("", []) }
       filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
+    } else if isFullHistoryIndexReady {
+      // Full history: match the lightweight index built by load(), then
+      // materialize decorators only for the matches that can be shown
+      // (ISS-451 / T-1157).
+      filteredUnpinnedItems = filteredUnpinnedFromIndex(
+        from: search.match(string: searchQuery, titles: unpinnedIndex.map(\.title))
+      )
     } else {
+      // Index still building (first seconds after launch): search whatever is
+      // materialized in the window so far.
       filteredUnpinnedItems = filteredItems(
         from: search.search(string: searchQuery, within: allUnpinnedItems)
       )
     }
 
     updateUnpinnedShortcuts()
+  }
+
+  /// Maps full-history index matches to decorators, capped at
+  /// `maxSearchResultDecorators`. Highlighting stays lazy past the first
+  /// screenful, like `filteredItems(from:)`.
+  private func filteredUnpinnedFromIndex(from matches: [Search.TitleMatch]) -> [HistoryItemDecorator] {
+    let shown = matches.prefix(Self.maxSearchResultDecorators)
+    var items: [HistoryItemDecorator] = []
+    items.reserveCapacity(shown.count)
+
+    for (position, match) in shown.enumerated() {
+      guard unpinnedIndex.indices.contains(match.index) else { continue }
+      let entry = unpinnedIndex[match.index]
+      guard let item = decorator(for: entry) else { continue }
+      if position < CardStripState.initialRenderCount {
+        item.clearDeferredHighlight()
+        item.highlight(searchQuery, match.ranges)
+      } else {
+        item.deferHighlight(searchQuery, ranges: match.ranges)
+        deferredHighlightItems.append(item)
+      }
+      items.append(item)
+    }
+
+    if matches.count > items.count {
+      StartupLog.logger.notice(
+        "search matched=\(matches.count, privacy: .public) materialized=\(items.count, privacy: .public) reason=result-limit"
+      )
+    }
+    trimDecoratorCache()
+    return items
   }
 
   private func clearDeferredHighlights() {

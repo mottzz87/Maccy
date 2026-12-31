@@ -225,6 +225,26 @@ extension SharedStateTests {
       #expect(search("m") == [])
     }
 
+    // ISS-451 / T-1157: the full-history index searches plain titles; the
+    // title path must return the same matches and ranges as the decorator path.
+    @Test("Title matching agrees with decorator search")
+    func titleMatchAgreesWithSearch() {
+      let titles = items.map(\.title)
+      for mode in Search.Mode.allCases {
+        Defaults[.searchMode] = mode
+        for query in ["", "z", "foo", "za", "zzz"] {
+          let byDecorator = search(query).map { result in
+            Search.TitleMatch(
+              index: items.firstIndex(where: { $0.id == result.object.id }) ?? -1,
+              score: result.score,
+              ranges: result.ranges
+            )
+          }
+          #expect(Search().match(string: query, titles: titles) == byDecorator)
+        }
+      }
+    }
+
     private func search(_ string: String) -> [Search.SearchResult] {
       return Search().search(string: string, within: items)
     }

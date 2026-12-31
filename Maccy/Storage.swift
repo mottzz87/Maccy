@@ -18,8 +18,15 @@ class Storage {
 
   private let url = URL.applicationSupportDirectory.appending(path: "Maccy/Storage.sqlite")
 
+  /// The store file this build actually reads (ISS-451 / T-1157). A sandboxed
+  /// build resolves `applicationSupportDirectory` inside its container; the
+  /// ad-hoc signed CI build carries no sandbox entitlement, so it reads
+  /// `~/Library/Application Support/Maccy/Storage.sqlite`.
+  var storeURL: URL { url }
+
   init() {
     var config = ModelConfiguration(url: url)
+    let storePath = url.path
 
     #if DEBUG
     if AppDelegate.isTesting {
@@ -29,9 +36,27 @@ class Storage {
 
     do {
       container = try ModelContainer(for: HistoryItem.self, configurations: config)
+      logStoreLocation()
     } catch let error {
+      StartupLog.logger.fault(
+        "storage open FAILED path=\(storePath, privacy: .public) error=\(String(reflecting: error), privacy: .public)"
+      )
       fatalError("Cannot load database: \(error.localizedDescription).")
     }
+  }
+
+  /// Startup diagnostic (ISS-451 / T-1157): which store file is in use, so a
+  /// "history is empty / does not start" report can be told apart from
+  /// "the import went to the other path".
+  private func logStoreLocation() {
+    #if DEBUG
+    if AppDelegate.isTesting { return }
+    #endif
+    let exists = FileManager.default.fileExists(atPath: url.path)
+    let sandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    StartupLog.logger.notice(
+      "storage path=\(self.url.path, privacy: .public) exists=\(exists, privacy: .public) sandboxed=\(sandboxed, privacy: .public)"
+    )
   }
 
   func cleanupOrphanedContents() throws -> Int {

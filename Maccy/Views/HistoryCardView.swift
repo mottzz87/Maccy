@@ -545,6 +545,9 @@ struct HistoryCardView: View {
       isHovering = hovering
     }
     .onAppear {
+      // ISS-451 / T-1157: the startup window and search hits are light
+      // decorators whose text is loaded when their card is actually shown.
+      item.ensurePreviewTextLoaded()
       item.ensureThumbnailImage()
       item.applyDeferredHighlightIfNeeded()
     }
