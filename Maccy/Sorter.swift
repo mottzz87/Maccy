@@ -64,6 +64,25 @@ class Sorter {
     }
   }
 
+  /// Same order for the lightweight full-history index entries (ISS-451 /
+  /// T-1157). The index only holds unpinned items.
+  func sort(_ entries: [HistoryIndexEntry], by: By = Defaults[.sortBy]) -> [HistoryIndexEntry] {
+    entries
+      .filter { $0.pin == nil }
+      .sorted(by: { bySortingAlgorithm($0, $1, by) })
+  }
+
+  private func bySortingAlgorithm(_ lhs: HistoryIndexEntry, _ rhs: HistoryIndexEntry, _ by: By) -> Bool {
+    switch by {
+    case .firstCopiedAt:
+      return lhs.firstCopiedAt > rhs.firstCopiedAt
+    case .numberOfCopies:
+      return lhs.numberOfCopies > rhs.numberOfCopies
+    default:
+      return lhs.lastCopiedAt > rhs.lastCopiedAt
+    }
+  }
+
 }
 // swiftlint:enable identifier_name
 // swiftlint:enable type_name

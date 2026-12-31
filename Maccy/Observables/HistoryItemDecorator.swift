@@ -113,15 +113,42 @@ class HistoryItemDecorator: Identifiable, Hashable, HasVisibility {
     return parts.joined(separator: ", ")
   }
 
-  init(_ item: HistoryItem, shortcuts: [KeyShortcut] = []) {
+  /// Creates a decorator for one stored item.
+  ///
+  /// With `light: true` the item's `contents` relationship is not faulted.
+  /// Used for the bounded startup window and for search matches coming from
+  /// the full-history index (ISS-451 / T-1157): `load()` used to fault the
+  /// contents of every stored item (50,730 imported rows) on the main thread
+  /// at launch. `HistoryCardView` calls `ensurePreviewTextLoaded()` from
+  /// `onAppear`, so only cards that are actually rendered read their text.
+  init(_ item: HistoryItem, light: Bool = false, shortcuts: [KeyShortcut] = []) {
     self.item = item
     self.shortcuts = shortcuts
     self.title = item.title
-    self.applicationImage = ApplicationImageCache.shared.getImage(item: item)
+    previewTextLoaded = !light
+    if light {
+      self.applicationImage = ApplicationImageCache.shared.getImage(application: item.application)
+    } else {
+      self.applicationImage = ApplicationImageCache.shared.getImage(item: item)
+    }
 
     synchronizeItemPin()
     synchronizeItemTitle()
+    if !light {
+      synchronizeItemText()
+    }
+  }
+
+  @ObservationIgnored
+  private var previewTextLoaded = false
+
+  /// Loads the item's text (and universal-clipboard application icon) the
+  /// first time its card is about to be shown. Idempotent.
+  func ensurePreviewTextLoaded() {
+    guard !previewTextLoaded else { return }
+    previewTextLoaded = true
     synchronizeItemText()
+    applicationImage = ApplicationImageCache.shared.getImage(item: item)
   }
 
   @MainActor

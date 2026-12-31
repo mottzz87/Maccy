@@ -31,42 +31,55 @@ class Search {
     var ranges: [Range<String.Index>] = []
   }
 
+  /// One match against a plain title. Used for the full-history index path
+  /// (ISS-451 / T-1157): titles are matched first, decorators are materialized
+  /// only for the matches that are actually shown.
+  struct TitleMatch: Equatable {
+    var index: Int
+    var score: Double?
+    var ranges: [Range<String.Index>] = []
+  }
+
   typealias Searchable = HistoryItemDecorator
 
   private let fuse = Fuse(threshold: 0.7) // threshold found by trial-and-error
   private let fuzzySearchLimit = 5_000
 
   func search(string: String, within: [Searchable]) -> [SearchResult] {
+    let titles = within.map(\.title)
+    return match(string: string, titles: titles).map { match in
+      SearchResult(score: match.score, object: within[match.index], ranges: match.ranges)
+    }
+  }
+
+  /// Runs the configured search mode over plain titles and returns the
+  /// matching positions in result order (fuzzy results sorted by score).
+  func match(string: String, titles: [String]) -> [TitleMatch] {
     guard !string.isEmpty else {
-      return within.map { SearchResult(object: $0) }
+      return titles.enumerated().map { TitleMatch(index: $0.offset, score: nil, ranges: []) }
     }
 
     switch Defaults[.searchMode] {
     case .mixed:
-      return mixedSearch(string: string, within: within)
+      return mixedMatch(string: string, titles: titles)
     case .regexp:
-      return simpleSearch(string: string, within: within, options: .regularExpression)
+      return simpleMatch(string: string, titles: titles, options: .regularExpression)
     case .fuzzy:
-      return fuzzySearch(string: string, within: within)
+      return fuzzyMatch(string: string, titles: titles)
     default:
-      return simpleSearch(string: string, within: within, options: .caseInsensitive)
+      return simpleMatch(string: string, titles: titles, options: .caseInsensitive)
     }
   }
 
-  private func fuzzySearch(string: String, within: [Searchable]) -> [SearchResult] {
+  private func fuzzyMatch(string: String, titles: [String]) -> [TitleMatch] {
     let pattern = fuse.createPattern(from: string)
-    let searchResults: [SearchResult] = within.compactMap { item in
-      fuzzySearch(for: pattern, in: item.title, of: item)
+    let searchResults: [TitleMatch] = titles.enumerated().compactMap { index, title in
+      fuzzyMatch(for: pattern, in: title, index: index)
     }
-    let sortedResults = searchResults.sorted(by: { ($0.score ?? 0) < ($1.score ?? 0) })
-    return sortedResults
+    return searchResults.sorted(by: { ($0.score ?? 0) < ($1.score ?? 0) })
   }
 
-  private func fuzzySearch(
-    for pattern: Fuse.Pattern?,
-    in searchString: String,
-    of item: Searchable
-  ) -> SearchResult? {
+  private func fuzzyMatch(for pattern: Fuse.Pattern?, in searchString: String, index: Int) -> TitleMatch? {
     var searchString = searchString
     if searchString.count > fuzzySearchLimit {
       // shortcut to avoid slow search
@@ -75,9 +88,9 @@ class Search {
     }
 
     if let fuzzyResult = fuse.search(pattern, in: searchString) {
-      return SearchResult(
+      return TitleMatch(
+        index: index,
         score: fuzzyResult.score,
-        object: item,
         ranges: fuzzyResult.ranges.map {
           let startIndex = searchString.startIndex
           let lowerBound = searchString.index(startIndex, offsetBy: $0.lowerBound)
@@ -91,39 +104,32 @@ class Search {
     }
   }
 
-  private func simpleSearch(
+  private func simpleMatch(
     string: String,
-    within: [Searchable],
+    titles: [String],
     options: NSString.CompareOptions
-  ) -> [SearchResult] {
-    return within.compactMap { simpleSearch(for: string, in: $0.title, of: $0, options: options) }
-  }
-
-  private func simpleSearch(
-    for string: String,
-    in searchString: String,
-    of item: Searchable,
-    options: NSString.CompareOptions
-  ) -> SearchResult? {
-    if let range = searchString.range(of: string, options: options, range: nil, locale: nil) {
-      return SearchResult(object: item, ranges: [range])
-    } else {
-      return nil
+  ) -> [TitleMatch] {
+    return titles.enumerated().compactMap { index, title in
+      if let range = title.range(of: string, options: options, range: nil, locale: nil) {
+        return TitleMatch(index: index, score: nil, ranges: [range])
+      } else {
+        return nil
+      }
     }
   }
 
-  private func mixedSearch(string: String, within: [Searchable]) -> [SearchResult] {
-    var results = simpleSearch(string: string, within: within, options: .caseInsensitive)
+  private func mixedMatch(string: String, titles: [String]) -> [TitleMatch] {
+    var results = simpleMatch(string: string, titles: titles, options: .caseInsensitive)
     guard results.isEmpty else {
       return results
     }
 
-    results = simpleSearch(string: string, within: within, options: .regularExpression)
+    results = simpleMatch(string: string, titles: titles, options: .regularExpression)
     guard results.isEmpty else {
       return results
     }
 
-    results = fuzzySearch(string: string, within: within)
+    results = fuzzyMatch(string: string, titles: titles)
     guard results.isEmpty else {
       return results
     }
