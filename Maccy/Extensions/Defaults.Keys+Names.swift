@@ -64,6 +64,7 @@ nonisolated extension Defaults.Keys {
   static let accessibilityAlertSuppressed = Key<Bool>(
     "accessibilityAlertSuppressed", default: false, suite: preferencesSuite
   )
+  static let pinboards = Key<PinboardData>("pinboards", default: PinboardData(), suite: preferencesSuite)
   static let pinOrder = Key<PinOrder>("pinOrder", default: PinOrder(), suite: preferencesSuite)
   static let pinTo = Key<PinsPosition>("pinTo", default: .top, suite: preferencesSuite)
   static let popupPosition = Key<PopupPosition>("popupPosition", default: .cursor, suite: preferencesSuite)

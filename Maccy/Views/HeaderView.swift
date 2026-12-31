@@ -38,6 +38,8 @@ struct HeaderView: View {
         headerActions
       }
       .frame(height: 32)
+
+      PinboardBarView()
     }
     .padding(.top, 12)
     .padding(.horizontal, 18)
@@ -60,6 +62,7 @@ struct HeaderView: View {
   private func categoryTab(_ category: CardCategory) -> some View {
     let active = stripState.category == category
     return Button {
+      stripState.pinboardID = nil
       stripState.category = category
       searchFocused = true
     } label: {
