@@ -221,6 +221,8 @@ enum CardCategory: String, CaseIterable, Identifiable, Hashable {
 
 struct CardListSignature: Hashable {
   var category: CardCategory
+  var pinboardID: String?
+  var pinboardItems: [String]
   var query: String
   var pinnedCount: Int
   var unpinnedCount: Int
@@ -231,11 +233,15 @@ struct CardListSignature: Hashable {
 
   init(
     category: CardCategory,
+    pinboardID: String?,
+    pinboardItems: [String],
     query: String,
     pinned: [HistoryItemDecorator],
     unpinned: [HistoryItemDecorator]
   ) {
     self.category = category
+    self.pinboardID = pinboardID
+    self.pinboardItems = pinboardItems
     self.query = query
     self.pinnedCount = pinned.count
     self.unpinnedCount = unpinned.count
@@ -310,6 +316,8 @@ final class CardStripState {
   static let preloadThreshold = 6
 
   var category: CardCategory = .all
+  /// Active pinboard tag filter (`nil` = no tag filter).
+  var pinboardID: String?
   var isSearching = false
   var storageError: String?
 
@@ -394,6 +402,7 @@ struct HistoryCardView: View {
   @Default(.showHexColorSwatch) private var showHexColorSwatch
 
   @State private var isHovering = false
+  @State private var pinboardStore = PinboardStore.shared
 
   /// Static absolute timestamp formatter for card metadata. It only consumes the
   /// item's stored dates (never `Date()`), so card text is rendered once and is
@@ -551,7 +560,53 @@ struct HistoryCardView: View {
       appState.history.delete(item)
     }
     .buttonAction(performSelect)
+    // Paste-style drag-to-paste: dragging a card offers its real content
+    // (files / image / rich text / plain text) to any app. Keep the card
+    // excluded from window background dragging so a drag never moves the HUD.
+    .onDrag {
+      HistoryCardDrag.makeProvider(for: item)
+    }
+    .excludeFromWindowMovableByBackground()
+    .contextMenu {
+      cardContextMenu
+    }
     .hoverSelectionId(item.id)
+  }
+
+  // MARK: Card context menu (pinboard tagging)
+
+  private var cardFingerprint: String {
+    pinboardStore.fingerprint(for: item)
+  }
+
+  @ViewBuilder
+  private var cardContextMenu: some View {
+    let fingerprint = cardFingerprint
+    Menu {
+      if pinboardStore.boards.isEmpty {
+        Button(LocalizedStringKey("pinboard_no_boards")) {}
+          .disabled(true)
+      } else {
+        ForEach(pinboardStore.boards) { board in
+          Button {
+            pinboardStore.toggle(fingerprint: fingerprint, inBoard: board.id)
+          } label: {
+            Text(
+              verbatim: pinboardStore.contains(fingerprint: fingerprint, inBoard: board.id)
+                ? "✓ \(board.name)"
+                : board.name
+            )
+          }
+        }
+      }
+    } label: {
+      Text(LocalizedStringKey("pinboard_move_to"))
+    }
+
+    Button(LocalizedStringKey("pinboard_remove_from_all")) {
+      pinboardStore.removeFromAllBoards(fingerprint: fingerprint)
+    }
+    .disabled(!pinboardStore.isInAnyBoard(fingerprint: fingerprint))
   }
 
   private func performSelect() {

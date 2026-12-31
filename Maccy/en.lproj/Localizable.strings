@@ -65,3 +65,30 @@
 "auto_paste_open_settings" = "Open System Settings";
 "auto_paste_dismiss" = "OK";
 "auto_paste_do_not_show_again" = "Don't remind me again";
+
+/* Pinboard tags (drag-paste + Paste-style tag bar) */
+"pinboard_all" = "All";
+"pinboard_add" = "New Tag";
+"pinboard_new_title" = "New Tag";
+"pinboard_rename_title" = "Rename Tag";
+"pinboard_name_placeholder" = "Tag name";
+"pinboard_color_title" = "Color";
+"pinboard_create" = "Create";
+"pinboard_save" = "Save";
+"pinboard_cancel" = "Cancel";
+"pinboard_rename" = "Rename";
+"pinboard_delete_menu" = "Delete…";
+"pinboard_delete_title" = "Delete Tag?";
+"pinboard_delete_message_format" = "“%@” will be removed. Clipboard history cards are not deleted.";
+"pinboard_delete_confirm" = "Delete Tag";
+"pinboard_move_to" = "Move to Tag";
+"pinboard_remove_from_all" = "Remove from All Tags";
+"pinboard_no_boards" = "No tags yet";
+"pinboard_color_red" = "Red";
+"pinboard_color_orange" = "Orange";
+"pinboard_color_yellow" = "Yellow";
+"pinboard_color_green" = "Green";
+"pinboard_color_blue" = "Blue";
+"pinboard_color_purple" = "Purple";
+"pinboard_color_pink" = "Pink";
+"pinboard_color_gray" = "Gray";

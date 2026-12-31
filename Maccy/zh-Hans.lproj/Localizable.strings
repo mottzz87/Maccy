@@ -72,3 +72,30 @@
 "auto_paste_open_settings" = "打开系统设置";
 "auto_paste_dismiss" = "知道了";
 "auto_paste_do_not_show_again" = "不再提示";
+
+/* Pinboard 标签（拖拽粘贴 + Paste 风格标签栏） */
+"pinboard_all" = "全部";
+"pinboard_add" = "新建标签";
+"pinboard_new_title" = "新建标签";
+"pinboard_rename_title" = "重命名标签";
+"pinboard_name_placeholder" = "标签名称";
+"pinboard_color_title" = "颜色";
+"pinboard_create" = "创建";
+"pinboard_save" = "保存";
+"pinboard_cancel" = "取消";
+"pinboard_rename" = "重命名";
+"pinboard_delete_menu" = "删除…";
+"pinboard_delete_title" = "删除标签？";
+"pinboard_delete_message_format" = "将删除“%@”。剪贴板历史卡片不会被删除。";
+"pinboard_delete_confirm" = "删除标签";
+"pinboard_move_to" = "移入标签";
+"pinboard_remove_from_all" = "移出所有标签";
+"pinboard_no_boards" = "暂无标签";
+"pinboard_color_red" = "红色";
+"pinboard_color_orange" = "橙色";
+"pinboard_color_yellow" = "黄色";
+"pinboard_color_green" = "绿色";
+"pinboard_color_blue" = "蓝色";
+"pinboard_color_purple" = "紫色";
+"pinboard_color_pink" = "粉色";
+"pinboard_color_gray" = "灰色";

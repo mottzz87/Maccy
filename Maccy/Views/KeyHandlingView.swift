@@ -94,7 +94,7 @@ struct KeyHandlingView<Content: View>: View {
             return .ignored
           }
 
-          if isHorizontalArrowKey || CardStripState.shared.category != .all {
+          if isHorizontalArrowKey || CardStripState.shared.category != .all || CardStripState.shared.pinboardID != nil {
             CardStripState.shared.stepSelection(delta: 1, appState: appState)
           } else {
             appState.navigator.highlightNext()
@@ -115,7 +115,7 @@ struct KeyHandlingView<Content: View>: View {
             return .ignored
           }
 
-          if isHorizontalArrowKey || CardStripState.shared.category != .all {
+          if isHorizontalArrowKey || CardStripState.shared.category != .all || CardStripState.shared.pinboardID != nil {
             CardStripState.shared.stepSelection(delta: -1, appState: appState)
           } else {
             appState.navigator.highlightPrevious()
@@ -211,6 +211,7 @@ extension CardStripState {
   func stepCategory(delta: Int) {
     let categories = CardCategory.allCases
     guard let index = categories.firstIndex(of: category) else { return }
+    pinboardID = nil
     category = categories[(index + delta + categories.count) % categories.count]
   }
 }
