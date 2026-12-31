@@ -44,17 +44,25 @@ nonisolated struct Pinboard: Codable, Equatable, Identifiable, Sendable {
   var name: String
   var color: PinboardColor
   var itemIDs: [String]
+  /// fingerprint → anchor (`PinboardStore.anchor(for:)`, derived from the
+  /// card's immutable `firstCopiedAt`). Added in ISS-453 / T-1162 so a tag
+  /// filter can match cards in the 50k-row full-history index by metadata
+  /// without hashing contents. Optional so data written by an older build
+  /// (no anchors) still decodes.
+  var itemAnchors: [String: String]?
 
   init(
     id: String = UUID().uuidString,
     name: String,
     color: PinboardColor,
-    itemIDs: [String] = []
+    itemIDs: [String] = [],
+    itemAnchors: [String: String]? = nil
   ) {
     self.id = id
     self.name = name
     self.color = color
     self.itemIDs = itemIDs
+    self.itemAnchors = itemAnchors
   }
 }
 
@@ -185,6 +193,12 @@ final class PinboardStore {
     boardFingerprintSets[id] ?? []
   }
 
+  /// fingerprint → anchor map persisted with a tag (may be partial for tags
+  /// created before anchors existed).
+  func anchorMap(forBoard id: String) -> [String: String] {
+    board(withID: id)?.itemAnchors ?? [:]
+  }
+
   func contains(fingerprint: String, inBoard id: String) -> Bool {
     boardFingerprintSets[id]?.contains(fingerprint) ?? false
   }
@@ -193,19 +207,41 @@ final class PinboardStore {
     fingerprintToBoardIDs[fingerprint]?.isEmpty == false
   }
 
-  func assign(fingerprint: String, toBoard id: String) {
+  /// Cheap, restart-stable metadata anchor for a tagged card: microseconds since
+  /// the reference date of `firstCopiedAt`. `firstCopiedAt` survives duplicate
+  /// merges (maccy keeps the original value when the same content is copied
+  /// again) and is present in `HistoryIndexEntry`, so it can match rows of the
+  /// 50k full-history index without touching their contents.
+  nonisolated static func anchor(for date: Date) -> String {
+    String(Int64((date.timeIntervalSinceReferenceDate * 1_000_000).rounded()))
+  }
+
+  func assign(fingerprint: String, anchor: String? = nil, toBoard id: String) {
     guard let index = boards.firstIndex(where: { $0.id == id }) else { return }
     guard !boards[index].itemIDs.contains(fingerprint) else { return }
     boards[index].itemIDs.append(fingerprint)
+    if let anchor {
+      var anchors = boards[index].itemAnchors ?? [:]
+      anchors[fingerprint] = anchor
+      boards[index].itemAnchors = anchors
+    }
     persist()
   }
 
-  func toggle(fingerprint: String, inBoard id: String) {
+  func toggle(fingerprint: String, anchor: String? = nil, inBoard id: String) {
     guard let index = boards.firstIndex(where: { $0.id == id }) else { return }
     if let existing = boards[index].itemIDs.firstIndex(of: fingerprint) {
       boards[index].itemIDs.remove(at: existing)
+      var anchors = boards[index].itemAnchors ?? [:]
+      anchors.removeValue(forKey: fingerprint)
+      boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
     } else {
       boards[index].itemIDs.append(fingerprint)
+      if let anchor {
+        var anchors = boards[index].itemAnchors ?? [:]
+        anchors[fingerprint] = anchor
+        boards[index].itemAnchors = anchors
+      }
     }
     persist()
   }
@@ -214,6 +250,9 @@ final class PinboardStore {
     guard let index = boards.firstIndex(where: { $0.id == id }) else { return }
     guard boards[index].itemIDs.contains(fingerprint) else { return }
     boards[index].itemIDs.removeAll { $0 == fingerprint }
+    var anchors = boards[index].itemAnchors ?? [:]
+    anchors.removeValue(forKey: fingerprint)
+    boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
     persist()
   }
 
@@ -221,6 +260,10 @@ final class PinboardStore {
     var changed = false
     for index in boards.indices where boards[index].itemIDs.contains(fingerprint) {
       boards[index].itemIDs.removeAll { $0 == fingerprint }
+      if var anchors = boards[index].itemAnchors {
+        anchors.removeValue(forKey: fingerprint)
+        boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
+      }
       changed = true
     }
     if changed {

@@ -34,24 +34,37 @@ struct HistoryListView: View {
     let unpinned = unpinnedItems
     let activeBoard = stripState.pinboardID.flatMap { pinboardStore.board(withID: $0) }
     let pinboardItems = activeBoard?.itemIDs ?? []
+    let pinboardAnchors = activeBoard?.itemAnchors ?? [:]
+    let indexGeneration = appState.history.indexGeneration
     let signature = CardListSignature(
       category: stripState.category,
       pinboardID: stripState.pinboardID,
       pinboardItems: pinboardItems,
+      pinboardAnchors: pinboardAnchors,
       query: searchQuery,
+      indexGeneration: indexGeneration,
       pinned: pinned,
       unpinned: unpinned
     )
-    // Full-history tag members (scan), not just the render window:
-    // an old tagged card must still show up (ISS-452 / T-1160).
-    let items = (activeBoard != nil && searchQuery.isEmpty)
-      ? appState.history.pinboardMemberItems
-      : filterCache.resolve(signature) {
-        let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
-        guard let activeBoard else { return base }
-        let members = pinboardStore.fingerprints(forBoard: activeBoard.id)
+    let items = filterCache.resolve(signature) {
+      if let activeBoard {
+        guard !searchQuery.isEmpty else {
+          // Tag filter over the WHOLE stored history (50k rows): answered from
+          // the metadata index, not just the recent render window (T-1161
+          // defect ①; ISS-453 / T-1162).
+          return appState.history.taggedItems(
+            fingerprints: Set(activeBoard.itemIDs),
+            anchors: activeBoard.itemAnchors ?? [:]
+          )
+        }
+        // Search already covers the full history through the index; the tag
+        // filter narrows those matches by content fingerprint.
+        let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: .all)
+        let members = Set(activeBoard.itemIDs)
         return base.filter { members.contains(pinboardStore.fingerprint(for: $0)) }
       }
+      return CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
+    }
     let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
     let pinboardKey = activeBoard.map { "\($0.id):\($0.itemIDs.joined(separator: ","))" } ?? ""
     let windowKey = "\(stripState.category.rawValue)|\(pinboardKey)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)"
@@ -165,14 +178,6 @@ struct HistoryListView: View {
         }
         .onChange(of: stripState.pinboardID) { _, _ in
           stripState.resetRenderWindow()
-        }
-        .task(id: pinboardKey) {
-          if let activeBoard {
-            appState.history.refreshPinboardMembers(
-              boardID: activeBoard.id,
-              fingerprints: pinboardStore.fingerprints(forBoard: activeBoard.id)
-            )
-          }
         }
         .onChange(of: maxDisplayedItems) { _, _ in
           stripState.resetRenderWindow()

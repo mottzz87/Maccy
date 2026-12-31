@@ -74,6 +74,118 @@ struct PinboardTests {
     #expect(reloaded.boards.isEmpty)
     #expect(PinboardStore().boards.isEmpty)
   }
+
+  @Test("Tag anchors survive reload, duplicate names are rejected, edit keeps color")
+  func anchorsDuplicateAndEdit() {
+    let saved = Defaults[.pinboards]
+    defer { Defaults[.pinboards] = saved }
+
+    Defaults[.pinboards] = PinboardData()
+    let store = PinboardStore()
+
+    let red = store.addBoard(name: "Work", color: .red)!
+    #expect(store.addBoard(name: "work", color: .blue) == nil)
+    let blue = store.addBoard(name: "Links", color: .blue)!
+    #expect(store.addBoard(name: " links ", color: .green) == nil)
+
+    let anchor = PinboardStore.anchor(for: Date(timeIntervalSinceReferenceDate: 12_345.6789))
+    store.toggle(fingerprint: "fp-a", anchor: anchor, inBoard: red.id)
+    #expect(store.anchorMap(forBoard: red.id) == ["fp-a": anchor])
+    #expect(store.contains(fingerprint: "fp-a", inBoard: red.id))
+
+    // Editing keeps the original color when only the name changes.
+    store.updateBoard(id: red.id, name: "工作", color: red.color)
+    #expect(store.board(withID: red.id)?.name == "工作")
+    #expect(store.board(withID: red.id)?.color == .red)
+    // Duplicate edit is rejected and leaves the tag untouched.
+    store.updateBoard(id: red.id, name: "links", color: .pink)
+    #expect(store.board(withID: red.id)?.name == "工作")
+    #expect(store.board(withID: red.id)?.color == .red)
+    // Recolor works.
+    store.updateBoard(id: blue.id, name: "Links", color: .purple)
+    #expect(store.board(withID: blue.id)?.color == .purple)
+
+    let reloaded = PinboardStore()
+    #expect(reloaded.anchorMap(forBoard: red.id) == ["fp-a": anchor])
+    #expect(reloaded.board(withID: red.id)?.name == "工作")
+
+    // Untagging removes the anchor; the tag itself stays.
+    reloaded.toggle(fingerprint: "fp-a", anchor: anchor, inBoard: red.id)
+    #expect(reloaded.anchorMap(forBoard: red.id).isEmpty)
+    #expect(reloaded.contains(fingerprint: "fp-a", inBoard: red.id) == false)
+    #expect(reloaded.board(withID: red.id) != nil)
+  }
+
+  @Test("Drag payload round-trips fingerprint and anchor")
+  func dragPayload() {
+    let payload = HistoryCardDrag.payload(fingerprint: "abc123", anchor: "789")
+    let parsed = HistoryCardDrag.parsePayload(payload)
+    #expect(parsed?.fingerprint == "abc123")
+    #expect(parsed?.anchor == "789")
+    let legacy = HistoryCardDrag.parsePayload("legacy-fp")
+    #expect(legacy?.fingerprint == "legacy-fp")
+    #expect(legacy?.anchor == nil)
+    #expect(HistoryCardDrag.parsePayload("") == nil)
+  }
+
+  @Test("Tray keyboard policy: only intercepts a presented non-key dock")
+  func trayKeyPolicy() {
+    #expect(
+      TrayKeyPolicy.decision(
+        isPresented: false, isDockKey: false, isEditingItem: false,
+        hasModalWindow: false, isMenuTracking: false
+      ) == .passThrough(.dockNotPresented)
+    )
+    #expect(
+      TrayKeyPolicy.decision(
+        isPresented: true, isDockKey: true, isEditingItem: false,
+        hasModalWindow: false, isMenuTracking: false
+      ) == .passThrough(.dockIsKey)
+    )
+    #expect(
+      TrayKeyPolicy.decision(
+        isPresented: true, isDockKey: false, isEditingItem: true,
+        hasModalWindow: false, isMenuTracking: false
+      ) == .passThrough(.editingItem)
+    )
+    #expect(
+      TrayKeyPolicy.decision(
+        isPresented: true, isDockKey: false, isEditingItem: false,
+        hasModalWindow: true, isMenuTracking: false
+      ) == .passThrough(.modalActive)
+    )
+    #expect(
+      TrayKeyPolicy.decision(
+        isPresented: true, isDockKey: false, isEditingItem: false,
+        hasModalWindow: false, isMenuTracking: true
+      ) == .passThrough(.menuTracking)
+    )
+    #expect(
+      TrayKeyPolicy.decision(
+        isPresented: true, isDockKey: false, isEditingItem: false,
+        hasModalWindow: false, isMenuTracking: false
+      ) == .dockOwnsKeyboard
+    )
+
+    // Typing: plain printable characters only.
+    #expect(TrayKeyPolicy.isTypeToSearch(characters: "a", modifierFlags: []))
+    #expect(TrayKeyPolicy.isTypeToSearch(characters: "あ", modifierFlags: [.shift]))
+    #expect(!TrayKeyPolicy.isTypeToSearch(characters: "c", modifierFlags: [.command]))
+    #expect(!TrayKeyPolicy.isTypeToSearch(characters: "\u{1B}", modifierFlags: []))
+    #expect(!TrayKeyPolicy.isTypeToSearch(characters: nil, modifierFlags: []))
+
+    // ⌘1-9 slots never leak, with or without a card in the slot.
+    #expect(TrayKeyPolicy.isQuickPasteSlot(characters: "1", modifierFlags: [.command]))
+    #expect(TrayKeyPolicy.isQuickPasteSlot(characters: "9", modifierFlags: [.command, .numericPad]))
+    #expect(!TrayKeyPolicy.isQuickPasteSlot(characters: "0", modifierFlags: [.command]))
+    #expect(!TrayKeyPolicy.isQuickPasteSlot(characters: "1", modifierFlags: []))
+
+    // Plain Backspace / forward delete edit the search, ⌘⌫ is not plain.
+    #expect(TrayKeyPolicy.isPlainDelete(keyCode: 51, modifierFlags: []))
+    #expect(TrayKeyPolicy.isPlainDelete(keyCode: 117, modifierFlags: [.shift]))
+    #expect(!TrayKeyPolicy.isPlainDelete(keyCode: 51, modifierFlags: [.command]))
+    #expect(!TrayKeyPolicy.isPlainDelete(keyCode: 36, modifierFlags: []))
+  }
 }
 
 @MainActor
@@ -121,24 +233,5 @@ struct PinboardIndexTests {
     #expect(store.boards(forFingerprint: "fp-1").map(\.name) == ["B"])
     store.deleteBoard(id: b.id)
     #expect(store.boards(forFingerprint: "fp-1").isEmpty)
-  }
-}
-
-struct TrayKeyClassifierTests {
-  @Test("Tray keys classified, target-app keys pass")
-  func classify() {
-    #expect(TrayKeyClassifier.action(keyCode: 53, flags: [], characters: nil, charactersIgnoringModifiers: nil) == .closeOrClearSearch)
-    #expect(TrayKeyClassifier.action(keyCode: 36, flags: [], characters: "\r", charactersIgnoringModifiers: "\r") == .selectCurrent)
-    #expect(TrayKeyClassifier.action(keyCode: 124, flags: [], characters: nil, charactersIgnoringModifiers: nil) == .moveNext)
-    #expect(TrayKeyClassifier.action(keyCode: 123, flags: [], characters: nil, charactersIgnoringModifiers: nil) == .movePrevious)
-    #expect(TrayKeyClassifier.action(keyCode: 17, flags: [.command], characters: "t", charactersIgnoringModifiers: "t") == .editTags)
-    #expect(TrayKeyClassifier.action(keyCode: 18, flags: [.command], characters: "1", charactersIgnoringModifiers: "1") == .quickPaste(1))
-    #expect(TrayKeyClassifier.action(keyCode: 25, flags: [.option, .shift], characters: "9", charactersIgnoringModifiers: "9") == .quickPaste(9))
-    #expect(TrayKeyClassifier.action(keyCode: 0, flags: [], characters: "a", charactersIgnoringModifiers: "a") == .typeSearch("a"))
-    #expect(TrayKeyClassifier.action(keyCode: 51, flags: [], characters: nil, charactersIgnoringModifiers: nil) == .deleteSearchChar)
-    // ⌘Q / ⌘C / global-hotkey style combos pass through untouched.
-    #expect(TrayKeyClassifier.action(keyCode: 12, flags: [.command], characters: "q", charactersIgnoringModifiers: "q") == .pass)
-    #expect(TrayKeyClassifier.action(keyCode: 8, flags: [.command], characters: "c", charactersIgnoringModifiers: "c") == .pass)
-    #expect(TrayKeyClassifier.action(keyCode: 9, flags: [.command, .shift], characters: "V", charactersIgnoringModifiers: "v") == .pass)
   }
 }

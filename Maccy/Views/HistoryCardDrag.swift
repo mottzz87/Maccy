@@ -81,18 +81,39 @@ enum HistoryCardDrag {
       }
     }
 
-    // Internal: pinboard fingerprint (ignored by external apps).
+    // Internal: pinboard fingerprint + metadata anchor (ignored by external
+    // apps). The anchor lets a tag filter find the card in the 50k-row
+    // full-history index (ISS-453 / T-1162).
     let fingerprint = PinboardStore.shared.fingerprint(for: decorator)
-    let fingerprintData = Data(fingerprint.utf8)
+    let anchor = PinboardStore.anchor(for: item.firstCopiedAt)
+    let payload = Self.payload(fingerprint: fingerprint, anchor: anchor)
+    let payloadData = Data(payload.utf8)
     provider.registerDataRepresentation(
       forTypeIdentifier: fingerprintType.identifier,
       visibility: .all
     ) { completion in
-      completion(fingerprintData, nil)
+      completion(payloadData, nil)
       return nil
     }
 
     return provider
+  }
+
+  /// Encodes the private drag payload: first line = content fingerprint,
+  /// second line = anchor (may be missing for older payloads).
+  static func payload(fingerprint: String, anchor: String?) -> String {
+    if let anchor {
+      return "\(fingerprint)\n\(anchor)"
+    }
+    return fingerprint
+  }
+
+  /// Parses `payload(fingerprint:anchor:)`. Pure so it can be unit-tested.
+  static func parsePayload(_ raw: String) -> (fingerprint: String, anchor: String?)? {
+    let parts = raw.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+    guard let first = parts.first, !first.isEmpty else { return nil }
+    let anchor = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
+    return (first, anchor)
   }
 
   private static func plainText(for item: HistoryItem) -> String? {

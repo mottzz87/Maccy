@@ -22,24 +22,25 @@ struct HeaderView: View {
         errorBanner(error)
       }
 
-      HStack(spacing: 12) {
+      // ISS-453 / T-1162 (owner's layout correction): a single row —
+      // [search] [tag pills … +] [scope] [actions]. The tags sit immediately
+      // to the right of the search field and the + button directly follows the
+      // last tag; there is no 「全部」 pill anywhere — clicking the selected
+      // tag again goes back to the whole clipboard.
+      HStack(spacing: 10) {
         DockSearchField(
           searchFocused: $searchFocused,
           searchQuery: $appState.history.searchQuery
         )
         .frame(width: 260)
 
-        categoryTabs
-
-        Spacer(minLength: 0)
+        PinboardBarView()
 
         scopePill
 
         headerActions
       }
       .frame(height: 32)
-
-      PinboardBarView()
     }
     .padding(.top, 12)
     .padding(.horizontal, 18)
@@ -49,52 +50,6 @@ struct HeaderView: View {
     .accessibilityHidden(!appState.searchVisible)
     .frame(maxHeight: !appState.searchVisible ? 0 : nil, alignment: .top)
     .readHeight(appState, into: \.popup.headerHeight)
-  }
-
-  private var categoryTabs: some View {
-    HStack(spacing: 6) {
-      ForEach(CardCategory.allCases) { category in
-        categoryTab(category)
-      }
-    }
-  }
-
-  private func categoryTab(_ category: CardCategory) -> some View {
-    let active = stripState.category == category
-    return Button {
-      stripState.pinboardID = nil
-      stripState.category = category
-      searchFocused = true
-    } label: {
-      HStack(spacing: 6) {
-        Circle()
-          .fill(DockPalette.categoryDot(category))
-          .frame(width: 8, height: 8)
-        Text(LocalizedStringKey(category.titleKey))
-          .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(active ? DockPalette.fgPrimary(colorScheme) : DockPalette.fgSecondary(colorScheme))
-          .lineLimit(1)
-      }
-      .padding(.horizontal, 11)
-      .padding(.vertical, 7)
-      .background(
-        active ? DockPalette.pillActiveBackground(colorScheme) : DockPalette.pillBackground(colorScheme),
-        in: Capsule()
-      )
-      .overlay {
-        if active {
-          Capsule().strokeBorder(DockPalette.cardBorder(colorScheme), lineWidth: 0.5)
-        }
-      }
-      .shadow(
-        color: active ? Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10) : .clear,
-        radius: 4,
-        y: 2
-      )
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(active ? .isSelected : [])
-    .animation(.spring(response: 0.28, dampingFraction: 0.84), value: active)
   }
 
   private var scopePill: some View {

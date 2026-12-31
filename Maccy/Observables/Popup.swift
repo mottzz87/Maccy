@@ -208,11 +208,17 @@ class Popup {
       open(height: height)
       // ISS-445 / T-1150: the dock no longer calls makeKey() when it opens so
       // it never steals focus from the target app. key events therefore don't
-      // reach the local monitor, so keep the global hotkey enabled in plain
-      // toggle mode — pressing it again closes the dock. Only a dock that is
-      // already key (search field clicked) enters the press-and-hold cycle
-      // mode handled by the local monitor.
-      if AppState.shared.appDelegate?.panel.isKeyWindow == true {
+      // reach the local monitor.
+      //
+      // ISS-453 / T-1162: with the dock presented non-key, `KeyboardFlowTap`
+      // takes over the keyboard for the dock (arrows / Return / Esc / typing /
+      // ⌘1-9 / press-and-hold cycle) and is removed again in FloatingPanel
+      // close(). When the tap is active we can keep the original press-and-
+      // hold cycle state machine: the global hotkey is disabled so repeats go
+      // through the tap into handleKeyDown, exactly as they used to through
+      // the local monitor. If Accessibility is not granted (tap inactive) we
+      // fall back to plain toggle mode so the hotkey still closes the dock.
+      if AppState.shared.appDelegate?.panel.isKeyWindow == true || KeyboardFlowTap.shared.isActive {
         state = .opening
         KeyboardShortcuts.disable(.popup)  // Handle events via eventsMonitor. Re-enable on popup close
       } else {
@@ -243,9 +249,26 @@ class Popup {
     }
   }
 
+  /// Entry point for `KeyboardFlowTap` while the dock is on screen but not key
+  /// (ISS-453 / T-1162). Runs the same press-and-hold cycle / ⌘1-9 logic the
+  /// local monitor runs when the dock is key. Returns true when the event was
+  /// consumed and must not reach the target app.
+  func handleExternalKeyEvent(_ event: NSEvent) -> Bool {
+    guard !AppState.shared.isEditingItem else { return false }
+
+    switch event.type {
+    case .keyDown:
+      return handleKeyDown(event) == nil
+    case .flagsChanged:
+      return handleFlagsChanged(event) == nil
+    default:
+      return false
+    }
+  }
+
   private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
     if isHotKeyCode(Int(event.keyCode)) {
-      if let item = History.shared.pressedShortcutItem {
+      if let item = History.shared.pressedShortcutItem(for: event) {
         AppState.shared.navigator.select(item: item)
         let modifierFlags = NSEvent.ModifierFlags.currentModifierFlags
         Task { @MainActor in
