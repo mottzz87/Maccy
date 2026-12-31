@@ -110,12 +110,22 @@ struct PinboardBarView: View {
     Button {
       openEditor(.create)
     } label: {
-      Image(systemName: "plus")
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
-        .frame(width: 24, height: 24)
-        .background(DockPalette.pillBackground(colorScheme), in: Circle())
-        .contentShape(Circle())
+      HStack(spacing: 4) {
+        Image(systemName: "plus")
+          .font(.system(size: 12, weight: .semibold))
+        if store.boards.isEmpty {
+          Text(LocalizedStringKey("pinboard_add_label"))
+            .font(.system(size: 12, weight: .medium))
+        }
+      }
+      .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+      .padding(.horizontal, store.boards.isEmpty ? 10 : 0)
+      .frame(width: store.boards.isEmpty ? nil : 24, height: 24)
+      .background(
+        DockPalette.pillBackground(colorScheme),
+        in: store.boards.isEmpty ? AnyShape(Capsule()) : AnyShape(Circle())
+      )
+      .contentShape(Capsule())
     }
     .buttonStyle(.plain)
     .help(Text("pinboard_add"))
@@ -210,6 +220,8 @@ private struct PinboardPillView: View {
       .animation(.spring(response: 0.24, dampingFraction: 0.84), value: isActive)
     }
     .buttonStyle(.plain)
+    .help(Text(verbatim: "\(board.name) · \(board.itemIDs.count)"))
+    .scaleEffect(isDropTargeted ? 1.03 : 1)
     .accessibilityAddTraits(isActive ? .isSelected : [])
     .accessibilityIdentifier("pinboard-pill-\(board.id)")
     .excludeFromWindowMovableByBackground()
@@ -506,17 +518,15 @@ struct PinboardEditorView: View {
     return false
   }
 
-  private var editingID: String? {
-    if case let .edit(id, _, _) = target.mode {
-      return id
-    }
-    return nil
-  }
-
-  /// Existing tags keep their name when only the color changes; a duplicate
-  /// name (trimmed, case-insensitive) blocks saving.
+  /// A duplicate name (trimmed, case-insensitive) blocks saving; keeping the
+  /// tag's own name while only changing its color is not a conflict.
   private var hasDuplicateName: Bool {
-    !trimmedName.isEmpty && store.nameExists(trimmedName, excluding: editingID)
+    switch target.mode {
+    case .create:
+      return store.isDuplicateName(trimmedName)
+    case let .edit(id, _, _):
+      return store.isDuplicateName(trimmedName, excludingBoardID: id)
+    }
   }
 
   var body: some View {

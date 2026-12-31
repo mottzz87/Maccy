@@ -327,6 +327,8 @@ final class CardStripState {
   var category: CardCategory = .all
   /// Active pinboard tag filter (`nil` = no tag filter).
   var pinboardID: String?
+  /// Card whose tag editor popover should open (⌘T / hover tag button).
+  var tagEditorItemID: UUID?
   var isSearching = false
   var storageError: String?
 
@@ -412,6 +414,9 @@ struct HistoryCardView: View {
 
   @State private var isHovering = false
   @State private var pinboardStore = PinboardStore.shared
+  @State private var stripState = CardStripState.shared
+  @State private var showTagPopover = false
+  @State private var showNewTagSheet = false
 
   /// Static absolute timestamp formatter for card metadata. It only consumes the
   /// item's stored dates (never `Date()`), so card text is rendered once and is
@@ -428,6 +433,10 @@ struct HistoryCardView: View {
     return formatter
   }()
   private static let bodyCharacterLimit = 600
+
+  private var hasTags: Bool {
+    !pinboardStore.boards(forFingerprint: cardFingerprint).isEmpty
+  }
 
   private var kind: CardKind {
     CardClassifier.classify(item)
@@ -582,6 +591,20 @@ struct HistoryCardView: View {
     .contextMenu {
       cardContextMenu
     }
+    .popover(isPresented: $showTagPopover, arrowEdge: .top) {
+      tagPopover
+    }
+    .sheet(isPresented: $showNewTagSheet, onDismiss: {
+      appState.isEditingItem = false
+    }) {
+      PinboardEditorView(target: PinboardEditorTarget(mode: .create), store: pinboardStore)
+    }
+    .onChange(of: stripState.tagEditorItemID) { _, newValue in
+      if newValue == item.id {
+        showTagPopover = true
+        stripState.tagEditorItemID = nil
+      }
+    }
     .hoverSelectionId(item.id)
   }
 
@@ -623,10 +646,106 @@ struct HistoryCardView: View {
       Text(LocalizedStringKey("pinboard_move_to"))
     }
 
+    Button(LocalizedStringKey("pinboard_new_board")) {
+      appState.isEditingItem = true
+      showNewTagSheet = true
+    }
+
     Button(LocalizedStringKey("pinboard_remove_from_all")) {
       pinboardStore.removeFromAllBoards(fingerprint: fingerprint)
     }
     .disabled(!pinboardStore.isInAnyBoard(fingerprint: fingerprint))
+  }
+
+  private var tagPopover: some View {
+    let fingerprint = cardFingerprint
+    let anchor = cardAnchor
+    return VStack(alignment: .leading, spacing: 2) {
+      if pinboardStore.boards.isEmpty {
+        Text(LocalizedStringKey("pinboard_no_boards"))
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 6)
+      }
+      ForEach(pinboardStore.boards) { board in
+        Button {
+          pinboardStore.toggle(fingerprint: fingerprint, anchor: anchor, inBoard: board.id)
+        } label: {
+          HStack(spacing: 7) {
+            Circle()
+              .fill(DockPalette.color(board.color.hex))
+              .frame(width: 8, height: 8)
+            Text(verbatim: board.name)
+              .font(.system(size: 12))
+              .lineLimit(1)
+            Spacer(minLength: 12)
+            if pinboardStore.contains(fingerprint: fingerprint, inBoard: board.id) {
+              Image(systemName: "checkmark")
+                .font(.system(size: 10, weight: .semibold))
+            }
+          }
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+      Divider()
+      Button {
+        showTagPopover = false
+        appState.isEditingItem = true
+        showNewTagSheet = true
+      } label: {
+        Text(LocalizedStringKey("pinboard_new_board"))
+          .font(.system(size: 12))
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
+      }
+      .buttonStyle(.plain)
+    }
+    .padding(6)
+    .frame(minWidth: 180)
+  }
+
+  /// Compact multi-tag strip: 0 tags renders nothing, 1-3 shown, 4+ = 2 + "+N".
+  @ViewBuilder
+  private var tagStrip: some View {
+    let boards = pinboardStore.boards(forFingerprint: cardFingerprint)
+    if !boards.isEmpty {
+      let shown = boards.count > 3 ? Array(boards.prefix(2)) : boards
+      HStack(spacing: 4) {
+        ForEach(shown) { board in
+          HStack(spacing: 3) {
+            Circle()
+              .fill(DockPalette.color(board.color.hex))
+              .frame(width: 6, height: 6)
+            Text(verbatim: board.name)
+              .font(.system(size: 10, weight: .medium))
+              .lineLimit(1)
+              .truncationMode(.tail)
+          }
+          .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+          .padding(.horizontal, 6)
+          .padding(.vertical, 2)
+          .background(
+            DockPalette.color(board.color.hex, opacity: colorScheme == .dark ? 0.22 : 0.14),
+            in: Capsule()
+          )
+        }
+        if boards.count > 3 {
+          Text(verbatim: "+\(boards.count - 2)")
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(DockPalette.pillBackground(colorScheme), in: Capsule())
+            .help(Text(verbatim: boards.map(\.name).joined(separator: ", ")))
+        }
+        Spacer(minLength: 0)
+      }
+      .frame(height: 18)
+    }
   }
 
   private func performSelect() {
@@ -692,6 +811,19 @@ struct HistoryCardView: View {
             .lineLimit(1)
             .truncationMode(.tail)
           Spacer(minLength: 4)
+          if isHovering {
+            Button {
+              showTagPopover = true
+            } label: {
+              Image(systemName: "tag")
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 20, height: 20)
+                .background(Color.white.opacity(0.22), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help(Text(LocalizedStringKey("pinboard_tag_action")))
+            .accessibilityLabel(Text(LocalizedStringKey("pinboard_tag_action")))
+          }
           Text(verbatim: lastCopyText)
             .font(.system(size: 10.5, weight: .medium))
             .monospacedDigit()
@@ -745,7 +877,7 @@ struct HistoryCardView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .frame(height: Popup.cardBodyHeight)
+    .frame(height: Popup.cardBodyHeight - (hasTags ? 21 : 0))
     .clipped()
   }
 
@@ -838,6 +970,7 @@ struct HistoryCardView: View {
 
   private func footer(kind: CardKind) -> some View {
     VStack(alignment: .leading, spacing: 3) {
+      tagStrip
       HStack(spacing: 5) {
         Image(systemName: "clock")
           .font(.system(size: 9.5, weight: .medium))
@@ -889,7 +1022,7 @@ struct HistoryCardView: View {
     .padding(.horizontal, 12)
     .padding(.top, 3)
     .padding(.bottom, 5)
-    .frame(height: Popup.cardFooterHeight, alignment: .top)
+    .frame(height: Popup.cardFooterHeight + (hasTags ? 21 : 0), alignment: .top)
   }
 
   private func footerCountText(kind: CardKind) -> String {

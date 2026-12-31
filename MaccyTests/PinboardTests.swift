@@ -187,3 +187,51 @@ struct PinboardTests {
     #expect(!TrayKeyPolicy.isPlainDelete(keyCode: 36, modifierFlags: []))
   }
 }
+
+@MainActor
+struct PinboardIndexTests {
+  @Test("Duplicate names rejected case-insensitively, rename+recolor together")
+  func duplicateAndUpdate() {
+    let saved = Defaults[.pinboards]
+    defer { Defaults[.pinboards] = saved }
+    Defaults[.pinboards] = PinboardData()
+    let store = PinboardStore()
+
+    let board = store.addBoard(name: "Work", color: .red)!
+    #expect(store.addBoard(name: " work ", color: .blue) == nil)
+    #expect(store.isDuplicateName("WORK"))
+    #expect(!store.isDuplicateName("Work", excludingBoardID: board.id))
+
+    let other = store.addBoard(name: "命令", color: .green)!
+    store.updateBoard(id: other.id, name: "work", color: .purple)
+    #expect(store.board(withID: other.id)?.name == "命令")
+
+    store.updateBoard(id: board.id, name: "工作", color: .blue)
+    #expect(store.board(withID: board.id)?.name == "工作")
+    #expect(store.board(withID: board.id)?.color == .blue)
+  }
+
+  @Test("Reverse index returns all tags of a card")
+  func reverseIndex() {
+    let saved = Defaults[.pinboards]
+    defer { Defaults[.pinboards] = saved }
+    Defaults[.pinboards] = PinboardData()
+    let store = PinboardStore()
+
+    let a = store.addBoard(name: "A", color: .red)!
+    let b = store.addBoard(name: "B", color: .blue)!
+    store.assign(fingerprint: "fp-1", toBoard: a.id)
+    store.assign(fingerprint: "fp-1", toBoard: b.id)
+    store.assign(fingerprint: "fp-2", toBoard: a.id)
+
+    #expect(store.boards(forFingerprint: "fp-1").map(\.name) == ["A", "B"])
+    #expect(store.boards(forFingerprint: "fp-2").map(\.name) == ["A"])
+    #expect(store.boards(forFingerprint: "none").isEmpty)
+    #expect(store.fingerprints(forBoard: a.id) == ["fp-1", "fp-2"])
+
+    store.toggle(fingerprint: "fp-1", inBoard: a.id)
+    #expect(store.boards(forFingerprint: "fp-1").map(\.name) == ["B"])
+    store.deleteBoard(id: b.id)
+    #expect(store.boards(forFingerprint: "fp-1").isEmpty)
+  }
+}

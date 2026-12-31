@@ -180,6 +180,11 @@ struct KeyHandlingView<Content: View>: View {
             appState.popup.close()
           }
           return .handled
+        case .editTags:
+          if let lead = appState.navigator.leadHistoryItem {
+            CardStripState.shared.tagEditorItemID = lead.id
+          }
+          return .handled
         case .togglePreview:
           appState.preview.togglePreview()
           return .handled
@@ -283,6 +288,10 @@ enum DockChordHandler {
         appState.history.searchQuery = ""
       } else {
         appState.popup.close()
+      }
+    case .editTags:
+      if let lead = appState.navigator.leadHistoryItem {
+        CardStripState.shared.tagEditorItemID = lead.id
       }
     case .togglePreview:
       appState.preview.togglePreview()

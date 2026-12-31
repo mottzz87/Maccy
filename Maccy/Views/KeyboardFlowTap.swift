@@ -4,6 +4,13 @@ import CoreGraphics
 import os
 import Sauce
 
+extension Notification.Name {
+  /// Posted when direct typing routes into search: `ContentView` focuses the
+  /// search field so IME composition works from then on (ISS-452 / T-1160,
+  /// reused by the T-1162 keyboard tap).
+  static let maccyFocusSearch = Notification.Name("maccyFocusSearch")
+}
+
 /// Diagnostics for the dock keyboard tap (ISS-453 / T-1162). Inspect with:
 /// `log stream --predicate 'subsystem == "org.p0deje.Maccy" AND category == "KeyboardFlow"'`
 nonisolated enum KeyboardFlowLog {
@@ -269,6 +276,12 @@ final class KeyboardFlowTap {
       isMenuTracking: menuTrackingCount > 0
     )
     guard decision == .dockOwnsKeyboard else { return false }
+    // Synthetic events Maccy itself posts (e.g. the auto-paste ⌘V) must never
+    // be intercepted, even if one arrives while the dock is still closing.
+    if event.getIntegerValueField(.eventSourceUnixProcessID)
+        == Int64(ProcessInfo.processInfo.processIdentifier) {
+      return false
+    }
     guard let nsEvent = NSEvent(cgEvent: event) else { return false }
 
     switch type {
@@ -334,6 +347,7 @@ final class KeyboardFlowTap {
       let text = typed ?? ""
       appState.appDelegate?.panel?.becomeKeyForSearchInput()
       appState.history.searchQuery = appState.history.searchQuery + text
+      NotificationCenter.default.post(name: .maccyFocusSearch, object: nil)
       KeyboardFlowLog.logger.notice(
         "keyDown key=\(Int(nsEvent.keyCode), privacy: .public) action=typeToSearch length=\(text.count, privacy: .public)"
       )

@@ -72,7 +72,6 @@
 "pinboard_new_title" = "New Tag";
 "pinboard_rename_title" = "Rename Tag";
 "pinboard_name_placeholder" = "Tag name";
-"pinboard_duplicate_name" = "A tag with this name already exists";
 "pinboard_color_title" = "Color";
 "pinboard_create" = "Create";
 "pinboard_save" = "Save";
@@ -93,3 +92,8 @@
 "pinboard_color_purple" = "Purple";
 "pinboard_color_pink" = "Pink";
 "pinboard_color_gray" = "Gray";
+"pinboard_add_label" = "Tag";
+"pinboard_duplicate_name" = "A tag with this name already exists";
+"pinboard_tag_action" = "Tags";
+"pinboard_new_board" = "New Tag…";
+"pinboard_empty_title" = "No cards in this tag yet";

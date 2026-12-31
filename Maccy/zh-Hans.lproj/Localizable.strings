@@ -79,7 +79,6 @@
 "pinboard_new_title" = "新建标签";
 "pinboard_rename_title" = "重命名标签";
 "pinboard_name_placeholder" = "标签名称";
-"pinboard_duplicate_name" = "已存在同名标签";
 "pinboard_color_title" = "颜色";
 "pinboard_create" = "创建";
 "pinboard_save" = "保存";
@@ -100,3 +99,8 @@
 "pinboard_color_purple" = "紫色";
 "pinboard_color_pink" = "粉色";
 "pinboard_color_gray" = "灰色";
+"pinboard_add_label" = "标签";
+"pinboard_duplicate_name" = "已存在同名标签";
+"pinboard_tag_action" = "标签";
+"pinboard_new_board" = "新建标签…";
+"pinboard_empty_title" = "此标签暂无卡片";

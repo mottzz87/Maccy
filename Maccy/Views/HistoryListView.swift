@@ -208,7 +208,10 @@ struct HistoryListView: View {
 
   private var emptyState: some View {
     VStack(spacing: 10) {
-      Text(LocalizedStringKey("card_empty_no_match"))
+      Text(LocalizedStringKey(
+        stripState.pinboardID != nil && searchQuery.isEmpty
+          ? "pinboard_empty_title" : "card_empty_no_match"
+      ))
         .font(.system(size: 13))
         .foregroundStyle(DockPalette.fgSecondary(colorScheme))
       Button {
