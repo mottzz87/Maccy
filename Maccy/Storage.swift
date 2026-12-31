@@ -26,6 +26,7 @@ class Storage {
 
   init() {
     var config = ModelConfiguration(url: url)
+    let storePath = url.path
 
     #if DEBUG
     if AppDelegate.isTesting {
@@ -38,7 +39,7 @@ class Storage {
       logStoreLocation()
     } catch let error {
       StartupLog.logger.fault(
-        "storage open FAILED path=\(url.path, privacy: .public) error=\(String(reflecting: error), privacy: .public)"
+        "storage open FAILED path=\(storePath, privacy: .public) error=\(String(reflecting: error), privacy: .public)"
       )
       fatalError("Cannot load database: \(error.localizedDescription).")
     }

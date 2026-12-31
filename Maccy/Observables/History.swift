@@ -494,6 +494,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     let ascending = Self.unpinnedTrimSortDescriptor(Defaults[.sortBy])
     var removed = 0
+    var nextProgressLog = 5_000
     while stored > target {
       if Task.isCancelled { break }
       let chunk = min(stored - target, Self.trimChunkSize)
@@ -501,6 +502,12 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       if deleted == 0 { break }
       stored -= deleted
       removed += deleted
+      if removed >= nextProgressLog {
+        StartupLog.logger.notice(
+          "sizeTrim progress removed=\(removed, privacy: .public) remaining=\(stored, privacy: .public) target=\(target, privacy: .public)"
+        )
+        nextProgressLog += 5_000
+      }
       await Task.yield()
     }
     if removed > 0 {
@@ -598,14 +605,15 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   @MainActor
   private func buildFullHistoryIndex(generation: Int) async {
     let startedAt = Date()
-    let ascending = Self.unpinnedSortDescriptor(Defaults[.sortBy])
     var entries: [HistoryIndexEntry] = []
     var offset = 0
 
+    // Pages are read in storage order (no ORDER BY: sorting every 1,000-row
+    // page over 50k rows is ~30x slower than one in-memory sort at the end)
+    // and only metadata columns are materialized: no `contents` is faulted.
     while !Task.isCancelled {
       var descriptor = FetchDescriptor<HistoryItem>(
-        predicate: #Predicate<HistoryItem> { $0.pin == nil },
-        sortBy: [ascending]
+        predicate: #Predicate<HistoryItem> { $0.pin == nil }
       )
       descriptor.fetchOffset = offset
       descriptor.fetchLimit = Self.indexPageSize
@@ -634,10 +642,10 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       startFullHistoryIndexBuild(generation: generation)
       return
     }
-    unpinnedIndex = entries
+    unpinnedIndex = sorter.sort(entries)
     indexGeneration = generation
     StartupLog.logger.notice(
-      "indexReady entries=\(entries.count, privacy: .public) elapsedMs=\(Int(Date().timeIntervalSince(startedAt) * 1000), privacy: .public)"
+      "indexReady entries=\(unpinnedIndex.count, privacy: .public) elapsedMs=\(Int(Date().timeIntervalSince(startedAt) * 1000), privacy: .public)"
     )
     if !searchQuery.isEmpty {
       updateSearchResults()
