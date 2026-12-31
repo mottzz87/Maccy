@@ -42,19 +42,16 @@ struct HistoryListView: View {
       pinned: pinned,
       unpinned: unpinned
     )
-    let items: [HistoryItemDecorator]
-    if let activeBoard, searchQuery.isEmpty {
-      // Full-history tag members (scan), not just the render window:
-      // an old tagged card must still show up (ISS-452 / T-1160).
-      items = appState.history.pinboardMemberItems
-    } else {
-      items = filterCache.resolve(signature) {
+    // Full-history tag members (scan), not just the render window:
+    // an old tagged card must still show up (ISS-452 / T-1160).
+    let items = (activeBoard != nil && searchQuery.isEmpty)
+      ? appState.history.pinboardMemberItems
+      : filterCache.resolve(signature) {
         let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
         guard let activeBoard else { return base }
         let members = pinboardStore.fingerprints(forBoard: activeBoard.id)
         return base.filter { members.contains(pinboardStore.fingerprint(for: $0)) }
       }
-    }
     let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
     let pinboardKey = activeBoard.map { "\($0.id):\($0.itemIDs.joined(separator: ","))" } ?? ""
     let windowKey = "\(stripState.category.rawValue)|\(pinboardKey)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)"
