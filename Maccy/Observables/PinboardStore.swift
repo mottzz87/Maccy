@@ -76,6 +76,14 @@ final class PinboardStore {
 
   private(set) var boards: [Pinboard] = []
 
+  /// In-memory indexes (ISS-452 / T-1160): board -> member fingerprints and
+  /// fingerprint -> board ids, so filtering and per-card tag lookup are O(1)
+  /// instead of rebuilding sets / scanning every board per card per frame.
+  @ObservationIgnored
+  private var boardFingerprintSets: [String: Set<String>] = [:]
+  @ObservationIgnored
+  private var fingerprintToBoardIDs: [String: [String]] = [:]
+
   @ObservationIgnored
   private var fingerprintCache: [ObjectIdentifier: String] = [:]
 
@@ -95,6 +103,34 @@ final class PinboardStore {
 
   init() {
     boards = Defaults[.pinboards].boards
+    rebuildIndexes()
+  }
+
+  private func rebuildIndexes() {
+    boardFingerprintSets = [:]
+    fingerprintToBoardIDs = [:]
+    for board in boards {
+      boardFingerprintSets[board.id] = Set(board.itemIDs)
+      for fingerprint in board.itemIDs {
+        fingerprintToBoardIDs[fingerprint, default: []].append(board.id)
+      }
+    }
+  }
+
+  /// Case-insensitive duplicate-name check (excluding the board being edited).
+  func isDuplicateName(_ name: String, excludingBoardID: String? = nil) -> Bool {
+    let normalized = Self.normalizedName(name).lowercased()
+    guard !normalized.isEmpty else { return false }
+    return boards.contains {
+      $0.id != excludingBoardID && $0.name.lowercased() == normalized
+    }
+  }
+
+  /// All tags attached to a card, in board order. O(1) via reverse index.
+  func boards(forFingerprint fingerprint: String) -> [Pinboard] {
+    guard let ids = fingerprintToBoardIDs[fingerprint] else { return [] }
+    let byID = Dictionary(uniqueKeysWithValues: boards.map { ($0.id, $0) })
+    return ids.compactMap { byID[$0] }
   }
 
   // MARK: - Tag CRUD
@@ -102,7 +138,7 @@ final class PinboardStore {
   @discardableResult
   func addBoard(name: String, color: PinboardColor) -> Pinboard? {
     let trimmed = Self.normalizedName(name)
-    guard !trimmed.isEmpty else { return nil }
+    guard !trimmed.isEmpty, !isDuplicateName(trimmed) else { return nil }
     let board = Pinboard(name: trimmed, color: color)
     boards.append(board)
     persist()
@@ -110,9 +146,19 @@ final class PinboardStore {
   }
 
   func renameBoard(id: String, to name: String) {
+    updateBoard(id: id, name: name, color: nil)
+  }
+
+  /// Rename and/or recolor in one edit (the editor sheet edits both).
+  func updateBoard(id: String, name: String, color: PinboardColor?) {
     let trimmed = Self.normalizedName(name)
-    guard !trimmed.isEmpty, let index = boards.firstIndex(where: { $0.id == id }) else { return }
+    guard !trimmed.isEmpty,
+          !isDuplicateName(trimmed, excludingBoardID: id),
+          let index = boards.firstIndex(where: { $0.id == id }) else { return }
     boards[index].name = trimmed
+    if let color {
+      boards[index].color = color
+    }
     persist()
   }
 
@@ -136,15 +182,15 @@ final class PinboardStore {
   }
 
   func fingerprints(forBoard id: String) -> Set<String> {
-    Set(board(withID: id)?.itemIDs ?? [])
+    boardFingerprintSets[id] ?? []
   }
 
   func contains(fingerprint: String, inBoard id: String) -> Bool {
-    board(withID: id)?.itemIDs.contains(fingerprint) ?? false
+    boardFingerprintSets[id]?.contains(fingerprint) ?? false
   }
 
   func isInAnyBoard(fingerprint: String) -> Bool {
-    boards.contains { $0.itemIDs.contains(fingerprint) }
+    fingerprintToBoardIDs[fingerprint]?.isEmpty == false
   }
 
   func assign(fingerprint: String, toBoard id: String) {
@@ -229,6 +275,7 @@ final class PinboardStore {
   // MARK: - Persistence
 
   private func persist() {
+    rebuildIndexes()
     Defaults[.pinboards] = PinboardData(boards: boards)
   }
 

@@ -174,7 +174,16 @@ struct KeyHandlingView<Content: View>: View {
           appState.select(flags: .currentModifierFlags, source: .returnKey)
           return .handled
         case .close:
-          appState.popup.close()
+          if !searchQuery.isEmpty {
+            searchQuery = ""
+          } else {
+            appState.popup.close()
+          }
+          return .handled
+        case .editTags:
+          if let lead = appState.navigator.leadHistoryItem {
+            CardStripState.shared.tagEditorItemID = lead.id
+          }
           return .handled
         case .togglePreview:
           appState.preview.togglePreview()

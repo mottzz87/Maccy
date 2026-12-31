@@ -64,6 +64,9 @@ struct ContentView: View {
         AppState.shared.appDelegate?.panel?.becomeKeyForSearchInput()
       }
     }
+    .onReceive(NotificationCenter.default.publisher(for: .maccyFocusSearch)) { _ in
+      searchFocused = true
+    }
     .onChange(of: appState.isEditingItem) { _, isEditingItem in
       // A sheet's text controls otherwise remain the logical focus target after
       // dismissal, preventing the popup's key handler from receiving shortcuts.
