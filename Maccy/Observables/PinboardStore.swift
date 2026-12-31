@@ -172,10 +172,44 @@ final class PinboardStore {
   }
 
   func removeFromAllBoards(fingerprint: String) {
+    removeFromAllBoards(fingerprints: [fingerprint])
+  }
+
+  /// Batch variant used when history items are deleted (single delete,
+  /// scoped clear): memberships of deleted cards must not linger, or
+  /// re-copying the same content would silently rejoin the tag.
+  func removeFromAllBoards(fingerprints: Set<String>) {
+    guard !fingerprints.isEmpty else { return }
     var changed = false
-    for index in boards.indices where boards[index].itemIDs.contains(fingerprint) {
-      boards[index].itemIDs.removeAll { $0 == fingerprint }
-      changed = true
+    for index in boards.indices {
+      let before = boards[index].itemIDs.count
+      boards[index].itemIDs.removeAll { fingerprints.contains($0) }
+      changed = changed || boards[index].itemIDs.count != before
+    }
+    if changed {
+      persist()
+    }
+  }
+
+  func remove(fingerprints: Set<String>, fromBoard id: String) {
+    guard !fingerprints.isEmpty,
+          let index = boards.firstIndex(where: { $0.id == id }) else { return }
+    let before = boards[index].itemIDs.count
+    boards[index].itemIDs.removeAll { fingerprints.contains($0) }
+    if boards[index].itemIDs.count != before {
+      persist()
+    }
+  }
+
+  /// Drops every membership except the given fingerprints. Used by the
+  /// default clear, which deletes all unpinned items but keeps pinned
+  /// ones (and their tag memberships).
+  func retainOnly(fingerprints: Set<String>) {
+    var changed = false
+    for index in boards.indices {
+      let before = boards[index].itemIDs.count
+      boards[index].itemIDs.removeAll { !fingerprints.contains($0) }
+      changed = changed || boards[index].itemIDs.count != before
     }
     if changed {
       persist()

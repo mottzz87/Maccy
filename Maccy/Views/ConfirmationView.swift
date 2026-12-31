@@ -14,7 +14,7 @@ struct ConfirmationView<Content: View>: View {
             item.showConfirmation = true
           }
         }
-        .confirmationDialog(confirmation.message, isPresented: $item.showConfirmation) {
+        .confirmationDialog(title(confirmation), isPresented: $item.showConfirmation) {
           Text(confirmation.comment)
           Button(confirmation.confirm, role: .destructive) {
             item.action()
@@ -29,5 +29,16 @@ struct ConfirmationView<Content: View>: View {
           item.action()
         }
     }
+  }
+
+  /// Dynamic scope/count text when the item provides it (scoped clear),
+  /// otherwise the static localized message.
+  private func title(_ confirmation: FooterItem.Confirmation) -> Text {
+    // Only resolve the dynamic scope/count while presenting, so ordinary
+    // footer renders never query storage.
+    if item.showConfirmation, let dynamicConfirmationMessage = item.dynamicConfirmationMessage {
+      return Text(verbatim: dynamicConfirmationMessage())
+    }
+    return Text(confirmation.message)
   }
 }

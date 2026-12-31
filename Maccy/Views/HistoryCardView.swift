@@ -610,6 +610,17 @@ struct HistoryCardView: View {
       pinboardStore.removeFromAllBoards(fingerprint: fingerprint)
     }
     .disabled(!pinboardStore.isInAnyBoard(fingerprint: fingerprint))
+
+    Divider()
+
+    // Every card can be deleted on its own (ISS-454 / T-1163), not only
+    // via the keyboard or VoiceOver action.
+    Button(role: .destructive) {
+      appState.history.delete(item)
+    } label: {
+      Text(LocalizedStringKey("history_item_delete_action"))
+    }
+    .accessibilityIdentifier("history-item-delete")
   }
 
   private func performSelect() {

@@ -1,5 +1,5 @@
 "search_placeholder" = "type to search…";
-"clear_tooltip" = "Clear unpinned items.\nSelect with ⇧ to clear all.";
+"clear_tooltip" = "Clear unpinned items in the current tag (all unpinned items when no tag is selected). Pinned items are kept.\nSelect with ⇧ to clear all.";
 "clear_all_tooltip" = "Clear all items.";
 "about_tooltip" = "Read more about the application.";
 "quit_tooltip" = "Quit application.";
@@ -12,6 +12,9 @@
 "clear_alert_comment" = "You can't undo this action.";
 "clear_alert_cancel" = "Cancel";
 "clear_alert_confirm" = "Clear";
+"clear_alert_message_format" = "Clear %1$d unpinned item(s)? %2$d pinned item(s) will be kept.";
+"clear_board_alert_message_format" = "Clear %2$d item(s) in tag “%1$@”? %3$d pinned item(s) in this tag will be kept.";
+"clear_all_alert_message_format" = "Clear all %1$d item(s), including pinned?";
 "status_item_accessibility_label" = "Maccy — clipboard history";
 "status_item_disabled_accessibility_suffix" = "paused";
 "search_clear_accessibility_label" = "Clear search";

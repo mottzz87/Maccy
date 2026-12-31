@@ -1,5 +1,5 @@
 "search_placeholder" = "搜索…";
-"clear_tooltip" = "清除未置顶的项目。\n按住 ⇧ 以全部清除。";
+"clear_tooltip" = "清除当前标签内未置顶的项目（未选标签时清除全部未置顶项目），置顶项目保留。\n按住 ⇧ 以全部清除。";
 "clear_all_tooltip" = "清除全部项目。";
 "about_tooltip" = "查看更多应用信息。";
 "quit_tooltip" = "退出应用。";
@@ -12,6 +12,9 @@
 "clear_alert_comment" = "无法撤消此操作。";
 "clear_alert_cancel" = "取消";
 "clear_alert_confirm" = "清除";
+"clear_alert_message_format" = "清除 %1$d 条未置顶条目？%2$d 条置顶条目会保留。";
+"clear_board_alert_message_format" = "清除标签「%1$@」中的 %2$d 条？该标签中 %3$d 条置顶条目会保留。";
+"clear_all_alert_message_format" = "清除全部 %1$d 条（包括置顶）？";
 "key_used_error" = "键位已被使用。";
 "active_screen" = "活动屏幕";
 "screen" = "屏幕";

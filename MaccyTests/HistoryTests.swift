@@ -245,6 +245,71 @@ extension SharedStateTests {
       try assertStorageCounts(items: 0, contents: 0)
     }
 
+    @Test("Clearing a tag scope keeps pinned and untagged items")
+    func clearingBoardScope() async throws {
+      let store = PinboardStore.shared
+      let board = try #require(store.addBoard(name: "T1163 scope", color: .red))
+      defer { store.deleteBoard(id: board.id) }
+
+      let tagged = history.add(historyItem("tagged"))
+      let untagged = history.add(historyItem("untagged"))
+      let pinned = history.add(historyItem("pinned-tagged"))
+      history.togglePin(pinned)
+      store.assign(fingerprint: store.fingerprint(for: tagged), toBoard: board.id)
+      store.assign(fingerprint: store.fingerprint(for: pinned), toBoard: board.id)
+      let current = try #require(store.board(withID: board.id))
+
+      // Confirmation scope: only the unpinned tagged item is counted,
+      // the pinned member is reported as preserved.
+      let scope = history.clearScope(board: current)
+      #expect(scope.boardName == "T1163 scope")
+      #expect(scope.count == 1)
+      #expect(scope.pinnedPreserved == 1)
+      #expect(!scope.includesPinned)
+
+      let deleted = await history.clear(board: current)
+      #expect(deleted == 1)
+      #expect(history.items.toArray() == [untagged, pinned])
+      try assertStorageCounts(items: 2, contents: 2)
+      // The pinned member keeps its membership; the deleted card's is gone.
+      #expect(store.board(withID: board.id)?.itemIDs == [store.fingerprint(for: pinned)])
+    }
+
+    @Test("Clear scope counts for default and clear-all")
+    func clearScopeCounts() {
+      history.add(historyItem("foo"))
+      history.add(historyItem("bar"))
+      let pinned = history.add(historyItem("baz"))
+      history.togglePin(pinned)
+
+      let scope = history.clearScope(board: nil)
+      #expect(scope.boardName == nil)
+      #expect(scope.count == 2)
+      #expect(scope.pinnedPreserved == 1)
+
+      let all = history.clearScope(board: nil, includePinned: true)
+      #expect(all.count == 3)
+      #expect(all.pinnedPreserved == 0)
+      #expect(all.includesPinned)
+    }
+
+    @Test("Deleting a single card drops its tag memberships")
+    func deleteDropsMembership() throws {
+      let store = PinboardStore.shared
+      let board = try #require(store.addBoard(name: "T1163 single", color: .blue))
+      defer { store.deleteBoard(id: board.id) }
+
+      let foo = history.add(historyItem("foo"))
+      let bar = history.add(historyItem("bar"))
+      store.assign(fingerprint: store.fingerprint(for: foo), toBoard: board.id)
+      store.assign(fingerprint: store.fingerprint(for: bar), toBoard: board.id)
+
+      history.delete(foo)
+
+      #expect(history.items.toArray() == [bar])
+      #expect(store.board(withID: board.id)?.itemIDs == [store.fingerprint(for: bar)])
+    }
+
     @Test("Max size")
     func maxSize() throws {
       var items: [HistoryItemDecorator] = []
