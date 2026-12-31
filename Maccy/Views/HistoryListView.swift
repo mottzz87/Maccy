@@ -42,11 +42,18 @@ struct HistoryListView: View {
       pinned: pinned,
       unpinned: unpinned
     )
-    let items = filterCache.resolve(signature) {
-      let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
-      guard let activeBoard else { return base }
-      let members = Set(activeBoard.itemIDs)
-      return base.filter { members.contains(pinboardStore.fingerprint(for: $0)) }
+    let items: [HistoryItemDecorator]
+    if let activeBoard, searchQuery.isEmpty {
+      // Full-history tag members (scan), not just the render window:
+      // an old tagged card must still show up (ISS-452 / T-1160).
+      items = appState.history.pinboardMemberItems
+    } else {
+      items = filterCache.resolve(signature) {
+        let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
+        guard let activeBoard else { return base }
+        let members = pinboardStore.fingerprints(forBoard: activeBoard.id)
+        return base.filter { members.contains(pinboardStore.fingerprint(for: $0)) }
+      }
     }
     let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
     let pinboardKey = activeBoard.map { "\($0.id):\($0.itemIDs.joined(separator: ","))" } ?? ""
@@ -162,6 +169,14 @@ struct HistoryListView: View {
         .onChange(of: stripState.pinboardID) { _, _ in
           stripState.resetRenderWindow()
         }
+        .task(id: pinboardKey) {
+          if let activeBoard {
+            appState.history.refreshPinboardMembers(
+              boardID: activeBoard.id,
+              fingerprints: pinboardStore.fingerprints(forBoard: activeBoard.id)
+            )
+          }
+        }
         .onChange(of: maxDisplayedItems) { _, _ in
           stripState.resetRenderWindow()
         }
@@ -191,7 +206,10 @@ struct HistoryListView: View {
 
   private var emptyState: some View {
     VStack(spacing: 10) {
-      Text(LocalizedStringKey("card_empty_no_match"))
+      Text(LocalizedStringKey(
+        stripState.pinboardID != nil && searchQuery.isEmpty
+          ? "pinboard_empty_title" : "card_empty_no_match"
+      ))
         .font(.system(size: 13))
         .foregroundStyle(DockPalette.fgSecondary(colorScheme))
       Button {

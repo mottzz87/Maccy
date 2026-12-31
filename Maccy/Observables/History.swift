@@ -207,6 +207,74 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// Whether `unpinnedIndex` covers the history loaded by the last `load()`.
   var isFullHistoryIndexReady: Bool { indexGeneration == loadGeneration }
 
+  /// Full-history members of the active pinboard tag (ISS-452 / T-1160).
+  /// The render window only holds the most recent items, so an old tagged
+  /// card would never appear in a tag filter without this scan. Keyed by
+  /// board id + member fingerprints; empty until the scan lands.
+  private(set) var pinboardMemberItems: [HistoryItemDecorator] = []
+  private(set) var pinboardMemberKey = ""
+  @ObservationIgnored
+  private var pinboardScanTask: Task<Void, Never>?
+
+  /// Scans stored history in chunks for cards whose fingerprint is in
+  /// `fingerprints`, materializing only matches (capped). Yields between
+  /// pages so a 50k library never blocks the main thread in one go.
+  @MainActor
+  func refreshPinboardMembers(boardID: String, fingerprints: Set<String>) {
+    let key = boardID + ":" + fingerprints.sorted().joined(separator: ",")
+    guard key != pinboardMemberKey else { return }
+    pinboardMemberKey = key
+    pinboardMemberItems = []
+    pinboardScanTask?.cancel()
+    guard !fingerprints.isEmpty else { return }
+    pinboardScanTask = Task { [weak self] in
+      await self?.scanPinboardMembers(key: key, fingerprints: fingerprints)
+    }
+  }
+
+  @MainActor
+  private func scanPinboardMembers(key: String, fingerprints: Set<String>) async {
+    var matchedIDs: [PersistentIdentifier] = []
+    var offset = 0
+    while !Task.isCancelled {
+      var descriptor = FetchDescriptor<HistoryItem>()
+      descriptor.fetchOffset = offset
+      descriptor.fetchLimit = 500
+      let pageContext = ModelContext(Storage.shared.container)
+      let page = (try? pageContext.fetch(descriptor)) ?? []
+      if page.isEmpty { break }
+      for item in page where fingerprints.contains(PinboardStore.fingerprint(for: item)) {
+        matchedIDs.append(item.persistentModelID)
+        if matchedIDs.count >= Self.maxSearchResultDecorators { break }
+      }
+      offset += page.count
+      if page.count < 500 || matchedIDs.count >= min(fingerprints.count, Self.maxSearchResultDecorators) { break }
+      await Task.yield()
+    }
+    guard !Task.isCancelled, pinboardMemberKey == key else { return }
+    var items: [HistoryItemDecorator] = []
+    for id in matchedIDs {
+      if let cached = decoratorCache[id] {
+        items.append(cached)
+        continue
+      }
+      var descriptor = FetchDescriptor<HistoryItem>(
+        predicate: #Predicate<HistoryItem> { $0.persistentModelID == id }
+      )
+      descriptor.fetchLimit = 1
+      if let model = try? Storage.shared.context.fetch(descriptor).first {
+        let decorator = HistoryItemDecorator(model, light: true)
+        decoratorCache[id] = decorator
+        items.append(decorator)
+      }
+    }
+    items.sort { $0.item.lastCopiedAt > $1.item.lastCopiedAt }
+    pinboardMemberItems = items
+    StartupLog.logger.notice(
+      "pinboardScan matched=\(items.count, privacy: .public) scannedOffset=\(offset, privacy: .public)"
+    )
+  }
+
   @ObservationIgnored
   private var deferredHighlightItems: [HistoryItemDecorator] = []
 

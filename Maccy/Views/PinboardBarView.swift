@@ -19,7 +19,7 @@ extension PinboardColor {
 struct PinboardEditorTarget: Identifiable {
   enum Mode {
     case create
-    case rename(id: String, currentName: String)
+    case rename(id: String, currentName: String, currentColor: PinboardColor)
   }
 
   let id = UUID()
@@ -43,14 +43,13 @@ struct PinboardBarView: View {
     HStack(spacing: 6) {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 6) {
-          allChip
           ForEach(store.boards) { board in
             PinboardPillView(
               board: board,
               isActive: stripState.pinboardID == board.id,
               colorScheme: colorScheme,
               onSelect: { select(board) },
-              onRename: { openEditor(.rename(id: board.id, currentName: board.name)) },
+              onRename: { openEditor(.rename(id: board.id, currentName: board.name, currentColor: board.color)) },
               onDelete: { boardPendingDeletion = board },
               onColorChange: { color in
                 store.setColor(color, forBoard: board.id)
@@ -104,48 +103,26 @@ struct PinboardBarView: View {
     )
   }
 
-  private var allChip: some View {
-    let active = stripState.pinboardID == nil && stripState.category == .all
-    return Button {
-      stripState.category = .all
-      stripState.pinboardID = nil
-    } label: {
-      HStack(spacing: 5) {
-        Image(systemName: "square.grid.2x2")
-          .font(.system(size: 9.5, weight: .semibold))
-        Text(LocalizedStringKey("pinboard_all"))
-          .font(.system(size: 12, weight: .medium))
-          .lineLimit(1)
-      }
-      .foregroundStyle(active ? DockPalette.fgPrimary(colorScheme) : DockPalette.fgSecondary(colorScheme))
-      .padding(.horizontal, 10)
-      .padding(.vertical, 4)
-      .background(
-        active ? DockPalette.pillActiveBackground(colorScheme) : DockPalette.pillBackground(colorScheme),
-        in: Capsule()
-      )
-      .overlay {
-        if active {
-          Capsule().strokeBorder(DockPalette.cardBorder(colorScheme), lineWidth: 0.5)
-        }
-      }
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(active ? .isSelected : [])
-    .accessibilityIdentifier("pinboard-all")
-    .excludeFromWindowMovableByBackground()
-  }
-
   private var addButton: some View {
     Button {
       openEditor(.create)
     } label: {
-      Image(systemName: "plus")
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
-        .frame(width: 24, height: 24)
-        .background(DockPalette.pillBackground(colorScheme), in: Circle())
-        .contentShape(Circle())
+      HStack(spacing: 4) {
+        Image(systemName: "plus")
+          .font(.system(size: 12, weight: .semibold))
+        if store.boards.isEmpty {
+          Text(LocalizedStringKey("pinboard_add_label"))
+            .font(.system(size: 12, weight: .medium))
+        }
+      }
+      .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+      .padding(.horizontal, store.boards.isEmpty ? 10 : 0)
+      .frame(width: store.boards.isEmpty ? nil : 24, height: 24)
+      .background(
+        DockPalette.pillBackground(colorScheme),
+        in: store.boards.isEmpty ? AnyShape(Capsule()) : AnyShape(Circle())
+      )
+      .contentShape(Capsule())
     }
     .buttonStyle(.plain)
     .help(Text("pinboard_add"))
@@ -155,8 +132,13 @@ struct PinboardBarView: View {
   }
 
   private func select(_ board: Pinboard) {
-    stripState.category = .all
-    stripState.pinboardID = board.id
+    // Tapping the active tag again clears the filter back to 全部.
+    if stripState.pinboardID == board.id {
+      stripState.pinboardID = nil
+    } else {
+      stripState.category = .all
+      stripState.pinboardID = board.id
+    }
   }
 
   private func openEditor(_ mode: PinboardEditorTarget.Mode) {
@@ -220,6 +202,8 @@ private struct PinboardPillView: View {
       )
     }
     .buttonStyle(.plain)
+    .help(Text(verbatim: "\(board.name) · \(board.itemIDs.count)"))
+    .scaleEffect(isDropTargeted ? 1.03 : 1)
     .accessibilityAddTraits(isActive ? .isSelected : [])
     .accessibilityIdentifier("pinboard-pill-\(board.id)")
     .excludeFromWindowMovableByBackground()
@@ -495,14 +479,23 @@ struct PinboardEditorView: View {
     case .create:
       _name = State(initialValue: "")
       _color = State(initialValue: .red)
-    case let .rename(_, currentName):
+    case let .rename(_, currentName, currentColor):
       _name = State(initialValue: currentName)
-      _color = State(initialValue: .red)
+      _color = State(initialValue: currentColor)
     }
   }
 
   private var trimmedName: String {
     name.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private var isDuplicate: Bool {
+    switch target.mode {
+    case .create:
+      return store.isDuplicateName(trimmedName)
+    case let .rename(id, _, _):
+      return store.isDuplicateName(trimmedName, excludingBoardID: id)
+    }
   }
 
   private var isCreate: Bool {
@@ -522,8 +515,13 @@ struct PinboardEditorView: View {
         .focused($nameFocused)
         .onSubmit(save)
 
-      if isCreate {
-        VStack(alignment: .leading, spacing: 8) {
+      if isDuplicate {
+        Text(LocalizedStringKey("pinboard_duplicate_name"))
+          .font(.system(size: 11))
+          .foregroundStyle(.red)
+      }
+
+      VStack(alignment: .leading, spacing: 8) {
           Text("pinboard_color_title")
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.secondary)
@@ -548,7 +546,6 @@ struct PinboardEditorView: View {
               .accessibilityAddTraits(option == color ? .isSelected : [])
             }
           }
-        }
       }
 
       HStack {
@@ -562,7 +559,7 @@ struct PinboardEditorView: View {
           save()
         }
         .keyboardShortcut(.defaultAction)
-        .disabled(trimmedName.isEmpty)
+        .disabled(trimmedName.isEmpty || isDuplicate)
       }
     }
     .padding(18)
@@ -573,12 +570,12 @@ struct PinboardEditorView: View {
   }
 
   private func save() {
-    guard !trimmedName.isEmpty else { return }
+    guard !trimmedName.isEmpty, !isDuplicate else { return }
     switch target.mode {
     case .create:
       store.addBoard(name: trimmedName, color: color)
-    case let .rename(id, _):
-      store.renameBoard(id: id, to: trimmedName)
+    case let .rename(id, _, _):
+      store.updateBoard(id: id, name: trimmedName, color: color)
     }
     dismiss()
   }

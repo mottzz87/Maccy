@@ -30,3 +30,8 @@
 "history_item_image_accessibility_label_no_app" = "画像、%d×%d";
 "history_item_image_accessibility_generic" = "画像";
 "toolbar_remove_paste_stack_action" = "ペーストスタックを停止";
+"pinboard_add_label" = "タグ";
+"pinboard_duplicate_name" = "同名のタグが既にあります";
+"pinboard_tag_action" = "タグ";
+"pinboard_new_board" = "新規タグ…";
+"pinboard_empty_title" = "このタグにカードはまだありません";

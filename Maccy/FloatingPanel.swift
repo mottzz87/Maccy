@@ -79,6 +79,8 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   /// clicks into another app (ISS-445 / T-1150). Without it a dock that never
   /// becomes key would have no `resignKey()` to close it.
   private var outsideClickMonitor: Any?
+  /// Keyboard interceptor active only while presented (ISS-452 / T-1160).
+  private let keyboardTap = TrayKeyboardTap()
 
   // Explicit (nonisolated) deinit works around a Swift 6.3.3 / Xcode 26.6 compiler crash
   // in the SIL EarlyPerfInliner pass on the synthesized MainActor-isolated deinit of this
@@ -208,6 +210,9 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     orderFrontRegardless()
     startOutsideClickMonitor()
     isPresented = true
+    if let concrete = self as? FloatingPanel<ContentView> {
+      keyboardTap.start(panel: concrete)
+    }
 
     AutoPasteLog.logger.notice(
       "openAfter frontmost=\(TrayFocusPolicy.describe(NSWorkspace.shared.frontmostApplication), privacy: .public) isKeyWindow=\(self.isKeyWindow, privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelMain=\(self.isMainWindow, privacy: .public) requestsKeyOnOpen=\(TrayFocusPolicy.requestsKeyOnOpen, privacy: .public)"
@@ -344,6 +349,7 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     // triggered by a selection is not reset/called twice (ISS-438 / T-1141).
     guard isPresented else { return }
     isPresented = false
+    keyboardTap.stop()
     stopOutsideClickMonitor()
     let wasKey = isKeyWindow
     AppState.shared.popup.lastClosePanelWasKey = wasKey
@@ -402,5 +408,263 @@ private struct FloatingPanelRootView<Content: View>: View {
             onWindowDragEnded()
           }
       )
+  }
+}
+
+// MARK: - Tray keyboard flow while non-key (ISS-452 / T-1160)
+
+extension Notification.Name {
+  /// Posted when direct typing routes into search: ContentView focuses the
+  /// search field so IME composition works from then on.
+  static let maccyFocusSearch = Notification.Name("maccyFocusSearch")
+}
+
+/// Pure classification of tray keys, unit-testable without an event tap.
+enum TrayKeyAction: Equatable {
+  case pass
+  case moveNext
+  case movePrevious
+  case selectCurrent
+  case closeOrClearSearch
+  case editTags
+  case quickPaste(Int)
+  case typeSearch(String)
+  case deleteSearchChar
+  case focusSearch
+  case swallow
+}
+
+enum TrayKeyClassifier {
+  static func action(
+    keyCode: Int64,
+    flags: NSEvent.ModifierFlags,
+    characters: String?,
+    charactersIgnoringModifiers: String?
+  ) -> TrayKeyAction {
+    let mods = flags.intersection(.deviceIndependentFlagsMask)
+      .subtracting([.capsLock, .numericPad, .function])
+    switch keyCode {
+    case 53 where mods.isEmpty: // esc
+      return .closeOrClearSearch
+    case 36, 76: // return / keypad enter
+      return mods.isDisjoint(with: [.control, .option]) ? .selectCurrent : .pass
+    case 124, 125: // right / down
+      return mods.isEmpty ? .moveNext : .pass
+    case 123, 126: // left / up
+      return mods.isEmpty ? .movePrevious : .pass
+    case 48: // tab
+      return mods.isEmpty ? .moveNext : .pass
+    case 51: // delete (backspace)
+      return mods.isEmpty ? .deleteSearchChar : .pass
+    default:
+      break
+    }
+    // ⌘T tags, ⌘V/⌘A route into search instead of the target app.
+    if mods == [.command], let chars = charactersIgnoringModifiers?.lowercased() {
+      if chars == "t" { return .editTags }
+      if chars == "v" || chars == "a" { return .focusSearch }
+      if let digit = Int(chars), (1...9).contains(digit) {
+        return .quickPaste(digit)
+      }
+    }
+    // Quick-paste modifier may be configured to Option/Control (+Shift plain).
+    if !mods.isDisjoint(with: [.command, .option, .control]),
+       let chars = charactersIgnoringModifiers,
+       let digit = Int(chars), (1...9).contains(digit),
+       mods.isSubset(of: [.command, .option, .control, .shift]) {
+      return .quickPaste(digit)
+    }
+    // Direct typing (no command/control/option) goes to search.
+    if mods.isDisjoint(with: [.command, .control, .option]),
+       let characters, !characters.isEmpty,
+       characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+      return .typeSearch(characters)
+    }
+    return .pass
+  }
+}
+
+/// Scope-strict keyboard interceptor: enabled only while the tray is
+/// presented and non-key, so ←/→/⏎/Esc/⌘1-9/⌘T/typing work without clicking
+/// the search field and never land in the target app (ISS-452 / T-1160).
+/// Disabled the moment the tray closes (zero swallowed keys afterwards) and
+/// bypassed while the panel is key (SwiftUI onKeyPress owns keys then, IME
+/// included) or a sheet/alert is editing. Without Accessibility trust the
+/// tap simply fails to create and the tray degrades to click-to-focus.
+final class TrayKeyboardTap {
+  private var tap: CFMachPort?
+  private var source: CFRunLoopSource?
+  weak var panel: FloatingPanel<ContentView>?
+
+  func start(panel: FloatingPanel<ContentView>) {
+    self.panel = panel
+    guard tap == nil else {
+      if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+      return
+    }
+    let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+    let callback: CGEventTapCallBack = { _, type, event, refcon in
+      guard let refcon else { return Unmanaged.passUnretained(event) }
+      let tap = Unmanaged<TrayKeyboardTap>.fromOpaque(refcon).takeUnretainedValue()
+      return tap.handle(type: type, event: event)
+    }
+    guard let created = CGEvent.tapCreate(
+      tap: .cgSessionEventTap,
+      place: .headInsertEventTap,
+      options: .defaultTap,
+      eventsOfInterest: mask,
+      callback: callback,
+      userInfo: Unmanaged.passUnretained(self).toOpaque()
+    ) else {
+      AutoPasteLog.logger.notice("trayKeyboardTap unavailable (no Accessibility trust?)")
+      return
+    }
+    tap = created
+    source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
+    if let source {
+      CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+    }
+    CGEvent.tapEnable(tap: created, enable: true)
+  }
+
+  func stop() {
+    if let tap {
+      CGEvent.tapEnable(tap: tap, enable: false)
+    }
+  }
+
+  private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+      if let tap, panel?.isPresented == true {
+        CGEvent.tapEnable(tap: tap, enable: true)
+      }
+      return Unmanaged.passUnretained(event)
+    }
+    guard type == .keyDown, let panel, panel.isPresented, !panel.isKeyWindow,
+          NSApp.alertWindow == nil else {
+      return Unmanaged.passUnretained(event)
+    }
+    // Synthetic ⌘V we post ourselves must never be intercepted.
+    if event.getIntegerValueField(.eventSourceUnixProcessID)
+        == Int64(ProcessInfo.processInfo.processIdentifier) {
+      return Unmanaged.passUnretained(event)
+    }
+    let handled = MainActor.assumeIsolated { () -> Bool in
+      guard !AppState.shared.isEditingItem else { return false }
+      guard let nsEvent = NSEvent(cgEvent: event) else { return false }
+      return TrayKeyboardActions.handle(nsEvent, panel: panel)
+    }
+    return handled ? nil : Unmanaged.passUnretained(event)
+  }
+}
+
+@MainActor
+enum TrayKeyboardActions {
+  static func handle(_ event: NSEvent, panel: FloatingPanel<ContentView>) -> Bool {
+    let appState = AppState.shared
+    let action = TrayKeyClassifier.action(
+      keyCode: Int64(event.keyCode),
+      flags: event.modifierFlags,
+      characters: event.characters,
+      charactersIgnoringModifiers: event.charactersIgnoringModifiers
+    )
+    switch action {
+    case .pass:
+      return handleChord(event, appState: appState)
+    case .swallow:
+      return true
+    case .moveNext:
+      CardStripState.shared.stepSelection(delta: 1, appState: appState)
+    case .movePrevious:
+      CardStripState.shared.stepSelection(delta: -1, appState: appState)
+    case .selectCurrent:
+      appState.select(flags: event.modifierFlags, source: .returnKey)
+    case .closeOrClearSearch:
+      if !appState.history.searchQuery.isEmpty {
+        appState.history.searchQuery = ""
+      } else {
+        appState.popup.close()
+      }
+    case .editTags:
+      if let lead = appState.navigator.leadHistoryItem {
+        CardStripState.shared.tagEditorItemID = lead.id
+      }
+    case .quickPaste(let digit):
+      return quickPaste(digit: digit, flags: event.modifierFlags, appState: appState)
+    case .typeSearch(let text):
+      appState.history.searchQuery += text
+      panel.becomeKeyForSearchInput()
+      NotificationCenter.default.post(name: .maccyFocusSearch, object: nil)
+    case .deleteSearchChar:
+      if !appState.history.searchQuery.isEmpty {
+        _ = appState.history.searchQuery.popLast()
+      }
+    case .focusSearch:
+      panel.becomeKeyForSearchInput()
+      NotificationCenter.default.post(name: .maccyFocusSearch, object: nil)
+    }
+    return true
+  }
+
+  private static func quickPaste(
+    digit: Int,
+    flags: NSEvent.ModifierFlags,
+    appState: AppState
+  ) -> Bool {
+    let mods = flags.intersection(.deviceIndependentFlagsMask)
+      .subtracting([.capsLock, .numericPad, .function])
+    let visible = CardStripState.shared.visibleItems
+    // Prefer the card actually showing ⌘<digit> in the current strip.
+    let item = visible.first { candidate in
+      candidate.shortcuts.contains {
+        $0.modifierFlags == mods
+          && SauceKey.digit(for: $0) == digit
+      }
+    } ?? (visible.indices.contains(digit - 1) && mods == HistoryItemAction.quickPasteFlags
+      ? visible[digit - 1] : nil)
+    guard let item else { return true }
+    appState.navigator.select(item: item)
+    appState.history.select(item, flags: mods, source: .quickPaste)
+    return true
+  }
+
+  /// Remaining configured chords (pin, preview, category, delete, …).
+  private static func handleChord(_ event: NSEvent, appState: AppState) -> Bool {
+    switch KeyChord(event) {
+    case .pinOrUnpin:
+      appState.togglePin()
+    case .togglePreview:
+      appState.preview.togglePreview()
+    case .nextCategory:
+      CardStripState.shared.stepCategory(delta: 1)
+    case .previousCategory:
+      CardStripState.shared.stepCategory(delta: -1)
+    case .openPreferences:
+      appState.openPreferences()
+    case .deleteCurrentItem:
+      appState.deleteSelection()
+    case .clearSearch:
+      appState.history.searchQuery = ""
+    case .moveToFirst:
+      appState.navigator.highlightFirst()
+    case .moveToLast:
+      appState.navigator.highlightLast()
+    default:
+      return false
+    }
+    return true
+  }
+}
+
+/// Digit shown by a shortcut (Sauce `Key` cases are named one...nine).
+enum SauceKey {
+  private static let digits: [String: Int] = [
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9
+  ]
+
+  static func digit(for shortcut: KeyShortcut) -> Int? {
+    guard let key = shortcut.key else { return nil }
+    return digits[String(describing: key)]
   }
 }
