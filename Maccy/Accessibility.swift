@@ -42,6 +42,31 @@ struct Accessibility {
   /// `CGEvent.post` is allowed to deliver synthetic key events (macOS 10.15+).
   static var canPostEvents: Bool { CGPreflightPostEventAccess() }
 
+  /// Accessibility role of the element that currently has keyboard focus in the
+  /// given process — e.g. `AXTextField` / `AXTextArea` / `AXWebArea` (an input
+  /// really has focus) versus `AXWindow` (no input focused). Used as read-only
+  /// evidence in the `AutoPaste` log so Console.app shows whether the target
+  /// app's input regained focus before ⌘V (ISS-445 / T-1150).
+  ///
+  /// Returns nil when Accessibility is not trusted, no process is given, or the
+  /// query fails. The messaging timeout keeps a hung target from stalling the paste.
+  static func focusedElementRole(processIdentifier: pid_t?) -> String? {
+    guard isAXTrusted, let processIdentifier else { return nil }
+    let application = AXUIElementCreateApplication(processIdentifier)
+    AXUIElementSetMessagingTimeout(application, 0.1)
+    var focused: CFTypeRef?
+    let focusedError = AXUIElementCopyAttributeValue(
+      application, kAXFocusedUIElementAttribute as CFString, &focused
+    )
+    guard focusedError == .success, let focused else { return nil }
+    // swiftlint:disable:next force_cast
+    let element = focused as! AXUIElement
+    var role: CFTypeRef?
+    let roleError = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+    guard roleError == .success else { return nil }
+    return role as? String
+  }
+
   /// Auto-paste can work: both grants are in place.
   static var isTrusted: Bool { isAXTrusted && canPostEvents }
 
@@ -151,7 +176,10 @@ struct Accessibility {
       openSystemSettings()
     } else if let previous = AppState.shared.popup.previousApplication, !previous.isTerminated {
       // Hand focus back to the app the user was typing in so ⌘V works right away.
-      previous.activate(options: [.activateIgnoringOtherApps])
+      // macOS 14+ cooperative activation: yield first, then activate without
+      // the deprecated `.activateIgnoringOtherApps` option (ISS-445 / T-1150).
+      NSApp.yieldActivation(to: previous)
+      _ = previous.activate(options: [])
     }
   }
 }

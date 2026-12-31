@@ -93,6 +93,16 @@ class Popup {
   private var selectionGuardStartedAt: Date?
   private static let selectionReentryWindow: TimeInterval = 2.0
 
+  /// Set by `FloatingPanel.close()`: whether the dock was key when it closed
+  /// (the user had clicked the search field). Only then does closing need to
+  /// hand activation/key back to the previous app before ⌘V (ISS-445 / T-1150).
+  var lastClosePanelWasKey = false
+
+  /// When the dock was last opened, used to ignore hotkey auto-repeat that
+  /// would otherwise close a non-key dock right after it appeared.
+  private var lastOpenedAt: Date?
+  private static let reopenToggleGuard: TimeInterval = 0.35
+
   init() {
     Self.migrateWindowSizeToDock()
     KeyboardShortcuts.onKeyDown(for: .popup, action: handleFirstKeyDown)
@@ -160,6 +170,7 @@ class Popup {
   /// status item or reopen).
   func notePopupOpened() {
     resetSelectionGuard()
+    lastOpenedAt = Date()
   }
 
   func close() {
@@ -195,8 +206,23 @@ class Popup {
 
     if isClosed() {
       open(height: height)
-      state = .opening
-      KeyboardShortcuts.disable(.popup)  // Handle events via eventsMonitor. Re-enable on popup close
+      // ISS-445 / T-1150: the dock no longer calls makeKey() when it opens so
+      // it never steals focus from the target app. key events therefore don't
+      // reach the local monitor, so keep the global hotkey enabled in plain
+      // toggle mode — pressing it again closes the dock. Only a dock that is
+      // already key (search field clicked) enters the press-and-hold cycle
+      // mode handled by the local monitor.
+      if AppState.shared.appDelegate?.panel.isKeyWindow == true {
+        state = .opening
+        KeyboardShortcuts.disable(.popup)  // Handle events via eventsMonitor. Re-enable on popup close
+      } else {
+        state = .toggle
+      }
+      return
+    }
+
+    // Ignore hotkey auto-repeat (or a bounce) right after the dock opened.
+    if let lastOpenedAt, Date().timeIntervalSince(lastOpenedAt) < Self.reopenToggleGuard {
       return
     }
 

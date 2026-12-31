@@ -727,6 +727,46 @@ extension SharedStateTests {
       #expect(History.resolveSelectionAction(for: [.command]) == .copyOnly)
     }
 
+    // ISS-445 / T-1150: focus ownership rules for the tray dock.
+    @Test("Tray focus policy never treats Maccy itself as a paste target")
+    func trayFocusPolicyTarget() {
+      let own: pid_t = 100
+      #expect(!TrayFocusPolicy.isUsableTarget(frontmostPID: own, ownPID: own))
+      #expect(!TrayFocusPolicy.isUsableTarget(frontmostPID: nil, ownPID: own))
+      #expect(TrayFocusPolicy.isUsableTarget(frontmostPID: 200, ownPID: own))
+    }
+
+    @Test("Tray focus policy never requests key on open and keeps a settle delay before Cmd+V")
+    func trayFocusPolicyTiming() {
+      #expect(!TrayFocusPolicy.requestsKeyOnOpen)
+      #expect(!TrayFocusPolicy.canBecomeMain)
+      #expect((80...120).contains(TrayFocusPolicy.focusSettleMilliseconds))
+      #expect(TrayFocusPolicy.restoreTimeoutMilliseconds == 500)
+      #expect(TrayFocusPolicy.restorePollIntervalMilliseconds > 0)
+      // Not the same-frame 35 ms wait the pre-T-1150 code used.
+      #expect(TrayFocusPolicy.focusSettleMilliseconds > 35)
+    }
+
+    @Test("Tray focus policy restores activation only when the target is not frontmost")
+    func trayFocusPolicyNeedsActivation() {
+      #expect(!TrayFocusPolicy.needsActivation(targetPID: 200, frontmostPID: 200))
+      #expect(TrayFocusPolicy.needsActivation(targetPID: 200, frontmostPID: 100))
+      #expect(TrayFocusPolicy.needsActivation(targetPID: 200, frontmostPID: nil))
+      #expect(!TrayFocusPolicy.needsActivation(targetPID: nil, frontmostPID: 200))
+    }
+
+    @Test("Tray focus policy aborts Cmd+V instead of pasting into Maccy or the wrong app")
+    func trayFocusPolicyAbortReason() {
+      let own: pid_t = 100
+      #expect(TrayFocusPolicy.abortReason(frontmostPID: own, ownPID: own, targetPID: 200) == "frontmostIsMaccy")
+      #expect(TrayFocusPolicy.abortReason(frontmostPID: own, ownPID: own, targetPID: nil) == "frontmostIsMaccy")
+      #expect(TrayFocusPolicy.abortReason(frontmostPID: 300, ownPID: own, targetPID: 200) == "targetNotFrontmost")
+      #expect(TrayFocusPolicy.abortReason(frontmostPID: nil, ownPID: own, targetPID: 200) == "noFrontmostApplication")
+      #expect(TrayFocusPolicy.abortReason(frontmostPID: 200, ownPID: own, targetPID: 200) == nil)
+      // Unknown target (e.g. PasteStack path): any non-Maccy app is acceptable.
+      #expect(TrayFocusPolicy.abortReason(frontmostPID: 200, ownPID: own, targetPID: nil) == nil)
+    }
+
     private func historyItem(_ value: String, persisted: Bool = true) -> HistoryItem {
       let contents = [
         HistoryItemContent(

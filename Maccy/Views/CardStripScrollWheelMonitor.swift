@@ -85,6 +85,14 @@ struct CardStripScrollWheelMonitor: NSViewRepresentable {
         name: NSWindow.willCloseNotification,
         object: window
       )
+      // ISS-445 / T-1150: the dock is no longer key when it opens, so also sync
+      // when the window actually appears on screen (occlusion state changes).
+      center.addObserver(
+        self,
+        selector: #selector(windowDidChangeOcclusionState(_:)),
+        name: NSWindow.didChangeOcclusionStateNotification,
+        object: window
+      )
       syncMonitorWithWindow()
     }
 
@@ -106,8 +114,16 @@ struct CardStripScrollWheelMonitor: NSViewRepresentable {
       removeMonitor()
     }
 
+    @objc private func windowDidChangeOcclusionState(_ notification: Notification) {
+      syncMonitorWithWindow()
+    }
+
     private func syncMonitorWithWindow() {
-      if let window = observedWindow, window.isVisible, window.isKeyWindow {
+      // ISS-445 / T-1150: the dock no longer becomes key when it opens, but
+      // scroll-wheel events are delivered to the window under the pointer even
+      // when it is not key, so the strip keeps scrolling while the dock is
+      // visible.
+      if let window = observedWindow, window.isVisible {
         installMonitor()
       } else {
         removeMonitor()
@@ -133,8 +149,7 @@ struct CardStripScrollWheelMonitor: NSViewRepresentable {
     private func handleScrollWheel(_ event: NSEvent) -> NSEvent? {
       guard let window = observedWindow,
             event.window === window,
-            window.isVisible,
-            window.isKeyWindow else {
+            window.isVisible else {
         return event
       }
 
