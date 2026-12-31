@@ -18,6 +18,7 @@ struct HistoryListView: View {
 
   @State private var stripState = CardStripState.shared
   @State private var filterCache = CardFilterCache()
+  @State private var pinboardStore = PinboardStore.shared
   @Default(.maxDisplayedItems) private var maxDisplayedItems
 
   private var pinnedItems: [HistoryItemDecorator] {
@@ -31,17 +32,25 @@ struct HistoryListView: View {
   var body: some View {
     let pinned = pinnedItems
     let unpinned = unpinnedItems
+    let activeBoard = stripState.pinboardID.flatMap { pinboardStore.board(withID: $0) }
+    let pinboardItems = activeBoard?.itemIDs ?? []
     let signature = CardListSignature(
       category: stripState.category,
+      pinboardID: stripState.pinboardID,
+      pinboardItems: pinboardItems,
       query: searchQuery,
       pinned: pinned,
       unpinned: unpinned
     )
     let items = filterCache.resolve(signature) {
-      CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
+      let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
+      guard let activeBoard else { return base }
+      let members = Set(activeBoard.itemIDs)
+      return base.filter { members.contains(pinboardStore.fingerprint(for: $0)) }
     }
     let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
-    let windowKey = "\(stripState.category.rawValue)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)"
+    let pinboardKey = activeBoard.map { "\($0.id):\($0.itemIDs.joined(separator: ","))" } ?? ""
+    let windowKey = "\(stripState.category.rawValue)|\(pinboardKey)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)"
     let renderedItems = Array(items.prefix(min(stripState.renderedCount, items.count)))
 
     ScrollView(.horizontal, showsIndicators: false) {
@@ -150,6 +159,9 @@ struct HistoryListView: View {
         .onChange(of: stripState.category) { _, _ in
           stripState.resetRenderWindow()
         }
+        .onChange(of: stripState.pinboardID) { _, _ in
+          stripState.resetRenderWindow()
+        }
         .onChange(of: maxDisplayedItems) { _, _ in
           stripState.resetRenderWindow()
         }
@@ -216,6 +228,7 @@ struct HistoryListView: View {
   private func resetFilters() {
     searchQuery = ""
     stripState.category = .all
+    stripState.pinboardID = nil
     searchFocused = true
   }
 }

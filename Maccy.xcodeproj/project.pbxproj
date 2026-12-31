@@ -134,6 +134,10 @@
 		DAA072D32C40A961006DDFD2 /* Color+Random.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D22C40A961006DDFD2 /* Color+Random.swift */; };
 		DAA072D52C40AC52006DDFD2 /* HistoryListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D42C40AC52006DDFD2 /* HistoryListView.swift */; };
 		A1121000000000000000B001 /* HistoryCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1121000000000000000F001 /* HistoryCardView.swift */; };
+		A1140000000000000000B001 /* PinboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F001 /* PinboardStore.swift */; };
+		A1140000000000000000B002 /* PinboardBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F002 /* PinboardBarView.swift */; };
+		A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F003 /* HistoryCardDrag.swift */; };
+		A1140000000000000000B004 /* PinboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F004 /* PinboardTests.swift */; };
 		A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */; };
 		DAA072D72C41C574006DDFD2 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D62C41C574006DDFD2 /* AppState.swift */; };
 		DAA072D92C41C5AD006DDFD2 /* Footer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D82C41C5AD006DDFD2 /* Footer.swift */; };
@@ -516,6 +520,10 @@
 		DAA072D22C40A961006DDFD2 /* Color+Random.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Random.swift"; sourceTree = "<group>"; };
 		DAA072D42C40AC52006DDFD2 /* HistoryListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryListView.swift; sourceTree = "<group>"; };
 		A1121000000000000000F001 /* HistoryCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryCardView.swift; sourceTree = "<group>"; };
+		A1140000000000000000F001 /* PinboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardStore.swift; sourceTree = "<group>"; };
+		A1140000000000000000F002 /* PinboardBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardBarView.swift; sourceTree = "<group>"; };
+		A1140000000000000000F003 /* HistoryCardDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryCardDrag.swift; sourceTree = "<group>"; };
+		A1140000000000000000F004 /* PinboardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardTests.swift; sourceTree = "<group>"; };
 		A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardStripScrollWheelMonitor.swift; sourceTree = "<group>"; };
 		DAA072D62C41C574006DDFD2 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		DAA072D82C41C5AD006DDFD2 /* Footer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footer.swift; sourceTree = "<group>"; };
@@ -756,6 +764,8 @@
 				DA1969112C3F0DD200258481 /* HistoryItemView.swift */,
 				DAA072D42C40AC52006DDFD2 /* HistoryListView.swift */,
 				A1121000000000000000F001 /* HistoryCardView.swift */,
+				A1140000000000000000F002 /* PinboardBarView.swift */,
+				A1140000000000000000F003 /* HistoryCardDrag.swift */,
 				A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */,
 				2F0EC7882E7743D9003E2EA9 /* HoverSelectionModifier.swift */,
 				DA19690D2C3EEFA900258481 /* KeyboardShortcutView.swift */,
@@ -802,6 +812,7 @@
 				FFFC00000000000000000004 /* UnsafeForTitleLayoutTests.swift */,
 				DAE2850123225BD90080E394 /* ColorImageTests.swift */,
 				DA360DB21E3DF137005C6F6B /* HistoryTests.swift */,
+				A1140000000000000000F004 /* PinboardTests.swift */,
 				DA1EDE422045B35300479723 /* HistoryDecoratorTests.swift */,
 				DAFE2DE8268A9B1B00990986 /* HistoryItemTests.swift */,
 				DA384E85232746D800603999 /* SearchTests.swift */,
@@ -823,6 +834,7 @@
 				DA3BCB932C3EECBB00B01BC1 /* HistoryItemDecorator.swift */,
 				DA3BCB8D2C3E015000B01BC1 /* ModifierFlags.swift */,
 				2FD4993D2FFBA57400149F02 /* PinManager.swift */,
+				A1140000000000000000F001 /* PinboardStore.swift */,
 				DAE8F5D32C43262B00851CA9 /* Popup.swift */,
 				2F578C3E2EFFE8720088B759 /* SlideoutController.swift */,
 			);
@@ -1161,6 +1173,7 @@
 				C0FFEE000000000000000003 /* ShortenedTests.swift in Sources */,
 				FFFC00000000000000000003 /* UnsafeForTitleLayoutTests.swift in Sources */,
 				DA360DB31E3DF137005C6F6B /* HistoryTests.swift in Sources */,
+				A1140000000000000000B004 /* PinboardTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1174,6 +1187,9 @@
 				2FF2E9502E7808470093D72C /* AppImageView.swift in Sources */,
 				DAA072D52C40AC52006DDFD2 /* HistoryListView.swift in Sources */,
 				A1121000000000000000B001 /* HistoryCardView.swift in Sources */,
+				A1140000000000000000B001 /* PinboardStore.swift in Sources */,
+				A1140000000000000000B002 /* PinboardBarView.swift in Sources */,
+				A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */,
 				A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */,
 				2F578C422EFFE8920088B759 /* SlideoutContentView.swift in Sources */,
 				2F578C432EFFE8920088B759 /* SlideoutView.swift in Sources */,
