@@ -301,6 +301,43 @@ extension SharedStateTests {
       #expect(Set(copied.contents.map(\.type)) == [stringType.rawValue])
     }
 
+
+    // ISS-446 / T-1152: browser web inputs restore focus slower than native
+    // apps, so auto-paste must settle longer (and AX-confirm focus) there,
+    // while native apps keep the original fast path.
+    @Test("Paste focus policy treats browsers as slow-focus targets")
+    func pasteFocusPolicyBrowsers() {
+      for bundleIdentifier in [
+        "com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox",
+        "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser.Browser"
+      ] {
+        #expect(PasteFocusPolicy.isBrowser(bundleIdentifier: bundleIdentifier))
+        #expect(PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier) >= 300)
+      }
+      // Chromium/Firefox/Safari variants not in the explicit list.
+      #expect(PasteFocusPolicy.isBrowser(bundleIdentifier: "com.example.ChromeFork"))
+    }
+
+    @Test("Paste focus policy keeps native apps on the fast path")
+    func pasteFocusPolicyNativeApps() {
+      for bundleIdentifier in ["com.apple.TextEdit", "com.apple.dt.Xcode", "com.tinyspeck.slackmacgap"] {
+        #expect(!PasteFocusPolicy.isBrowser(bundleIdentifier: bundleIdentifier))
+        #expect(PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier) == 35)
+      }
+      #expect(!PasteFocusPolicy.isBrowser(bundleIdentifier: nil))
+      #expect(PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: nil) == 35)
+    }
+
+    @Test("Paste focus policy window-only roles do not prove input focus")
+    func pasteFocusPolicyWindowOnlyRoles() {
+      #expect(PasteFocusPolicy.isWindowOnlyRole(nil))
+      #expect(PasteFocusPolicy.isWindowOnlyRole("AXWindow"))
+      #expect(PasteFocusPolicy.isWindowOnlyRole("AXApplication"))
+      #expect(!PasteFocusPolicy.isWindowOnlyRole("AXTextField"))
+      #expect(!PasteFocusPolicy.isWindowOnlyRole("AXTextArea"))
+      #expect(!PasteFocusPolicy.isWindowOnlyRole("AXWebArea"))
+    }
+
     private func waitForCopies(expectingCopy: Bool = true, after trigger: () -> Void) async throws -> [HistoryItem] {
       var copies: [HistoryItem] = []
       clipboard.onNewCopy { copies.append($0) }

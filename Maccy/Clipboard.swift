@@ -1,7 +1,60 @@
 import AppKit
+import ApplicationServices
 import Defaults
 import Sauce
 import os
+
+/// How long auto-paste waits for the target app to restore keyboard focus
+/// after the popup closes (ISS-446 / T-1152).
+///
+/// Owner testing (2026-12-31): auto-paste works in native apps but not in
+/// browser web-page inputs. The browser process becomes active/frontmost
+/// quickly, yet the web content (a separate renderer) restores DOM focus to
+/// the input noticeably later, so the previous fixed 35 ms settle posted
+/// ⌘V before the input was focused again and the paste was lost. Browsers
+/// therefore get a longer minimum settle plus Accessibility polling for a
+/// focused element; native apps keep the original fast path.
+enum PasteFocusPolicy {
+  /// Bundle IDs of browsers whose web inputs restore focus slowly.
+  static let browserBundleIdentifiers: Set<String> = [
+    "com.apple.Safari",
+    "com.google.Chrome",
+    "com.google.Chrome.beta",
+    "com.google.Chrome.canary",
+    "org.chromium.Chromium",
+    "org.mozilla.firefox",
+    "org.mozilla.firefoxdeveloperedition",
+    "com.microsoft.edgemac",
+    "com.brave.Browser",
+    "company.thebrowser.Browser",
+    "com.operasoftware.Opera",
+    "com.vivaldi.Vivaldi",
+    "ru.yandex.desktop.yandex-browser",
+    "com.naver.Whale",
+    "app.zen-browser.zen"
+  ]
+
+  static func isBrowser(bundleIdentifier: String?) -> Bool {
+    guard let bundleIdentifier else { return false }
+    if browserBundleIdentifiers.contains(bundleIdentifier) { return true }
+    let lowered = bundleIdentifier.lowercased()
+    return lowered.contains("chrome") || lowered.contains("chromium")
+      || lowered.contains("firefox") || lowered.contains("safari")
+  }
+
+  /// Minimum wait after the target is active/frontmost before posting ⌘V.
+  static func minimumSettleMilliseconds(bundleIdentifier: String?) -> Int {
+    isBrowser(bundleIdentifier: bundleIdentifier) ? 350 : 35
+  }
+
+  /// Longest Accessibility focus polling for browsers before pasting anyway.
+  static let browserFocusPollTimeoutMilliseconds = 900
+
+  /// Roles that only prove the window exists, not that an input is focused.
+  static func isWindowOnlyRole(_ role: String?) -> Bool {
+    role == nil || role == kAXWindowRole || role == kAXApplicationRole
+  }
+}
 
 class Clipboard {
   static let shared = Clipboard()
@@ -196,8 +249,12 @@ class Clipboard {
           frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public)
           """
         )
-        // Let the target app's key window become first responder before ⌘V.
-        try? await Task.sleep(for: .milliseconds(35))
+        // Let the target app restore keyboard focus before ⌘V. Native apps
+        // are ready after one runloop turn (35 ms, unchanged); browsers
+        // restore web-input focus later, so wait longer and confirm via
+        // Accessibility that a non-window element is focused (T-1152).
+        let settleMilliseconds = await Self.waitForFocusRestore(target: target)
+        waitedMilliseconds += settleMilliseconds
       } else {
         // Unknown target: give AppKit a runloop turn to restore the previous
         // key window before posting ⌘V.
@@ -209,6 +266,64 @@ class Clipboard {
       )
       self?.paste(source: source)
     }
+  }
+
+  /// Waits for `target` to restore keyboard focus after activation.
+  /// Returns the milliseconds waited. Browsers: at least
+  /// `PasteFocusPolicy.minimumSettleMilliseconds`, then until Accessibility
+  /// reports a focused non-window element or the poll timeout expires —
+  /// whichever comes first after the minimum. If Accessibility cannot be
+  /// queried at all, the minimum settle alone is used. Native apps keep the
+  /// original fixed settle so their paste stays instant.
+  @MainActor
+  private static func waitForFocusRestore(target: NSRunningApplication) async -> Int {
+    let bundleIdentifier = target.bundleIdentifier
+    let minimum = PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier)
+    guard PasteFocusPolicy.isBrowser(bundleIdentifier: bundleIdentifier) else {
+      try? await Task.sleep(for: .milliseconds(minimum))
+      return minimum
+    }
+    let timeout = PasteFocusPolicy.browserFocusPollTimeoutMilliseconds
+    var elapsed = 0
+    var focusedRole: String?
+    var axError = AXError.success
+    while elapsed < timeout {
+      try? await Task.sleep(for: .milliseconds(25))
+      elapsed += 25
+      if target.isTerminated { break }
+      (focusedRole, axError) = focusedElementRole(processIdentifier: target.processIdentifier)
+      if elapsed >= minimum {
+        if axError != .success { break }
+        if !PasteFocusPolicy.isWindowOnlyRole(focusedRole) { break }
+      }
+    }
+    AutoPasteLog.logger.notice(
+      "autoPasteFocusWait browser=\(bundleIdentifier ?? "nil", privacy: .public) waitedMs=\(elapsed, privacy: .public) minimumMs=\(minimum, privacy: .public) focusedRole=\(focusedRole ?? "nil", privacy: .public) axError=\(axError.rawValue, privacy: .public)"
+    )
+    return elapsed
+  }
+
+  /// Accessibility role of the element currently focused in another app.
+  @MainActor
+  private static func focusedElementRole(processIdentifier: pid_t) -> (role: String?, error: AXError) {
+    let application = AXUIElementCreateApplication(processIdentifier)
+    // Never let a hung target stall the paste.
+    AXUIElementSetMessagingTimeout(application, 0.1)
+    var focused: CFTypeRef?
+    let error = AXUIElementCopyAttributeValue(
+      application, kAXFocusedUIElementAttribute as CFString, &focused
+    )
+    guard error == .success, let focused else {
+      return (nil, error)
+    }
+    // swiftlint:disable:next force_cast
+    let element = focused as! AXUIElement
+    var role: CFTypeRef?
+    let roleError = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+    guard roleError == .success else {
+      return (nil, roleError)
+    }
+    return (role as? String, .success)
   }
 
   private static let pasteLogger = Logger(subsystem: "org.p0deje.Maccy", category: "Paste")
