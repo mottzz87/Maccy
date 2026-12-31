@@ -192,14 +192,22 @@ class Clipboard {
   }
 
   /// Pastes into the previously focused application once the popup panel has
-  /// actually closed and that application is active again (ISS-438 / T-1141).
+  /// actually closed and that application is frontmost with its input focused
+  /// again (ISS-438 / T-1141, ISS-445 / T-1150).
   ///
-  /// `History.select` closes the popup and calls this in the same runloop turn.
-  /// The panel is a non-activating key window, so AppKit has to hand
-  /// key-window status back to the target app; posting ⌘V before that could
-  /// lose the event. Here we hand activation back to the recorded frontmost
-  /// application, wait (bounded) until it is frontmost again, then give AppKit
-  /// one more runloop turn so its key window is restored before posting ⌘V.
+  /// Focus ownership (ISS-445): the dock never becomes key when it opens, so in
+  /// the normal flow the target app's window stays key the whole time and its
+  /// input never loses focus. If the user did click the search field, the dock
+  /// was key when it closed (`lastClosePanelWasKey`) and `FloatingPanel.close()`
+  /// already resigned key; here we then hand activation back with
+  /// `NSApp.yieldActivation(to:)` (macOS 14+ cooperative activation) and the
+  /// non-deprecated `activate(options: [])` instead of the deprecated
+  /// `.activateIgnoringOtherApps` option that the system can ignore.
+  ///
+  /// The target must really be `frontmostApplication` (polled up to 500 ms)
+  /// and is then given a 100 ms settle so its key window / first responder (the
+  /// user's input field) is restored before ⌘V is posted — never in the same
+  /// runloop turn as the activation, and never into Maccy itself.
   ///
   /// Every step is logged on the `AutoPaste` channel (see `AutoPasteLog`).
   @MainActor
@@ -216,72 +224,79 @@ class Clipboard {
       }
       return app
     }()
+    let targetPID = target?.processIdentifier
+    let panelWasKey = AppState.shared.popup.lastClosePanelWasKey
 
     AutoPasteLog.logger.notice(
-      "autoPasteStart source=\(source.rawValue, privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) previousApp=\(target?.bundleIdentifier ?? "nil", privacy: .public) previousAppPid=\(target?.processIdentifier ?? -1, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
+      "afterCloseStart source=\(source.rawValue, privacy: .public) target=\(TrayFocusPolicy.describe(target), privacy: .public) frontmost=\(TrayFocusPolicy.describe(NSWorkspace.shared.frontmostApplication), privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelWasKey=\(panelWasKey, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public)"
     )
-
-    if let target, !target.isActive {
-      let activated = target.activate(options: [.activateIgnoringOtherApps])
-      AutoPasteLog.logger.notice(
-        "autoPasteActivate previousApp=\(target.bundleIdentifier ?? "nil", privacy: .public) returned=\(activated, privacy: .public)"
-      )
-    }
 
     Task { @MainActor [weak self] in
       var waitedMilliseconds = 0
+      var yieldCalled = false
+      var activateResult: Bool?
+
+      // 1. Hand activation back to the target if the dock ever took key or
+      //    activation (search field clicked). macOS 14+ cooperative activation:
+      //    yield first, then activate without the deprecated option.
+      let frontmostNow = NSWorkspace.shared.frontmostApplication?.processIdentifier
+      let mustRestoreActivation = panelWasKey
+        || NSApp.isActive
+        || TrayFocusPolicy.needsActivation(targetPID: targetPID, frontmostPID: frontmostNow)
+      if let target, !target.isTerminated, mustRestoreActivation {
+        NSApp.yieldActivation(to: target)
+        yieldCalled = true
+        activateResult = target.activate(options: [])
+      }
+
+      // 2. Wait (bounded) until the target is really frontmost and active and
+      //    Maccy is no longer the active app.
       if let target {
-        let timeoutMilliseconds = 300
-        while waitedMilliseconds < timeoutMilliseconds {
-          try? await Task.sleep(for: .milliseconds(20))
-          waitedMilliseconds += 20
+        while waitedMilliseconds < TrayFocusPolicy.restoreTimeoutMilliseconds {
           if target.isTerminated { break }
-          let frontmost = NSWorkspace.shared.frontmostApplication
-          if target.isActive && frontmost?.processIdentifier == target.processIdentifier {
+          let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+          if frontmost == target.processIdentifier && target.isActive && !NSApp.isActive {
             break
           }
+          try? await Task.sleep(for: .milliseconds(TrayFocusPolicy.restorePollIntervalMilliseconds))
+          waitedMilliseconds += TrayFocusPolicy.restorePollIntervalMilliseconds
         }
-        Self.pasteLogger.info(
-          """
-          Paste target wait finished: waitedMs=\(waitedMilliseconds, privacy: .public) \
-          target=\(target.bundleIdentifier ?? "nil", privacy: .public) \
-          targetActive=\(target.isActive, privacy: .public) \
-          frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public)
-          """
-        )
-        // Let the target app restore keyboard focus before ⌘V. Native apps
-        // are ready after one runloop turn (35 ms, unchanged); browsers
-        // restore web-input focus later, so wait longer and confirm via
-        // Accessibility that a non-window element is focused (T-1152).
+        // 3. Settle: let the target app's key window / first responder (the
+        //    user's input) come back before ⌘V. Native apps wait the T-1150
+        //    focus settle (100 ms); browsers additionally wait until
+        //    Accessibility reports a focused non-window element (T-1152).
         let settleMilliseconds = await Self.waitForFocusRestore(target: target)
         waitedMilliseconds += settleMilliseconds
       } else {
         // Unknown target: give AppKit a runloop turn to restore the previous
         // key window before posting ⌘V.
-        try? await Task.sleep(for: .milliseconds(60))
-        waitedMilliseconds = 60
+        try? await Task.sleep(for: .milliseconds(TrayFocusPolicy.unknownTargetSettleMilliseconds))
+        waitedMilliseconds += TrayFocusPolicy.unknownTargetSettleMilliseconds
       }
+
+      let frontmostAfter = NSWorkspace.shared.frontmostApplication
       AutoPasteLog.logger.notice(
-        "autoPasteTarget source=\(source.rawValue, privacy: .public) waitedMs=\(waitedMilliseconds, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public) targetActive=\(target?.isActive ?? false, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
+        "afterClose target=\(TrayFocusPolicy.describe(target), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmostAfter), privacy: .public) yieldCalled=\(yieldCalled, privacy: .public) activateResult=\(Self.describe(activateResult), privacy: .public) waitedMs=\(waitedMilliseconds, privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public) focusedRole=\(Accessibility.focusedElementRole(processIdentifier: frontmostAfter?.processIdentifier) ?? "nil", privacy: .public)"
       )
-      self?.paste(source: source)
+      self?.paste(source: source, targetPID: targetPID)
     }
   }
 
   /// Waits for `target` to restore keyboard focus after activation.
-  /// Returns the milliseconds waited. Browsers: at least
-  /// `PasteFocusPolicy.minimumSettleMilliseconds`, then until Accessibility
-  /// reports a focused non-window element or the poll timeout expires —
-  /// whichever comes first after the minimum. If Accessibility cannot be
-  /// queried at all, the minimum settle alone is used. Native apps keep the
-  /// original fixed settle so their paste stays instant.
+  /// Returns the milliseconds waited. Native apps wait the T-1150 focus
+  /// settle (`TrayFocusPolicy.focusSettleMilliseconds`, 100 ms). Browsers:
+  /// at least `PasteFocusPolicy.minimumSettleMilliseconds`, then until
+  /// Accessibility reports a focused non-window element or the poll timeout
+  /// expires — whichever comes first after the minimum (T-1152). If
+  /// Accessibility cannot be queried at all, the minimum settle alone is used.
   @MainActor
   private static func waitForFocusRestore(target: NSRunningApplication) async -> Int {
     let bundleIdentifier = target.bundleIdentifier
     let minimum = PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier)
     guard PasteFocusPolicy.isBrowser(bundleIdentifier: bundleIdentifier) else {
-      try? await Task.sleep(for: .milliseconds(minimum))
-      return minimum
+      let settle = max(minimum, TrayFocusPolicy.focusSettleMilliseconds)
+      try? await Task.sleep(for: .milliseconds(settle))
+      return settle
     }
     let timeout = PasteFocusPolicy.browserFocusPollTimeoutMilliseconds
     var elapsed = 0
@@ -326,6 +341,11 @@ class Clipboard {
     return (role as? String, .success)
   }
 
+  private static func describe(_ value: Bool?) -> String {
+    guard let value else { return "n/a" }
+    return value ? "true" : "false"
+  }
+
   private static let pasteLogger = Logger(subsystem: "org.p0deje.Maccy", category: "Paste")
 
   /// Posts a synthetic ⌘V to the frontmost application.
@@ -350,19 +370,35 @@ class Clipboard {
   /// silently dropping the paste.
   @MainActor
   @discardableResult
-  func paste(source: SelectionSource = .unknown) -> Bool {
+  func paste(source: SelectionSource = .unknown, targetPID: pid_t? = nil) -> Bool {
     // Without Accessibility / PostEvent access macOS drops the synthetic ⌘V
     // silently. Never pretend it was sent: log it and tell the user what to do
     // (the item is already on the clipboard) instead of failing quietly.
+    let ownPID = ProcessInfo.processInfo.processIdentifier
     let trusted = Accessibility.isTrusted
     let frontmost = NSWorkspace.shared.frontmostApplication
+    let focusedRole = Accessibility.focusedElementRole(processIdentifier: frontmost?.processIdentifier)
     Self.pasteLogger.info(
       """
       Paste attempt: trusted=\(trusted, privacy: .public) \
       frontmost=\(frontmost?.bundleIdentifier ?? "nil", privacy: .public) \
-      pid=\(frontmost?.processIdentifier ?? -1, privacy: .public)
+      pid=\(frontmost?.processIdentifier ?? -1, privacy: .public) focusedRole=\(focusedRole ?? "nil", privacy: .public)
       """
     )
+
+    // ISS-445 / T-1150: never post ⌘V into Maccy itself, and never into an app
+    // other than the recorded target (the clipboard already holds the item, so
+    // the user can still press ⌘V manually). Log the focus evidence first.
+    if let reason = TrayFocusPolicy.abortReason(
+      frontmostPID: frontmost?.processIdentifier, ownPID: ownPID, targetPID: targetPID
+    ) {
+      AutoPasteLog.logger.warning(
+        "pasteAborted source=\(source.rawValue, privacy: .public) reason=\(reason, privacy: .public) target=\(TrayFocusPolicy.describePID(targetPID), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmost), privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) focusedRole=\(focusedRole ?? "nil", privacy: .public) clipboardWritten=true"
+      )
+      Self.pasteLogger.warning("Paste aborted: \(reason, privacy: .public); ⌘V was not posted")
+      return false
+    }
+
     guard trusted else {
       AutoPasteLog.logger.error(
         "pasteBlocked source=\(source.rawValue, privacy: .public) reason=accessibilityPermissionMissing axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) clipboardWritten=true"
@@ -410,6 +446,10 @@ class Clipboard {
       Self.pasteLogger.error("Paste aborted: failed to create CGEvents vCode=\(vCode, privacy: .public)")
       return false
     }
+    // Log right before posting, so the evidence describes what ⌘V was sent to.
+    AutoPasteLog.logger.notice(
+      "pasteDispatched source=\(source.rawValue, privacy: .public) keyCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) target=\(TrayFocusPolicy.describePID(targetPID), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmost), privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) focusedRole=\(focusedRole ?? "nil", privacy: .public) tap=cghidEventTap"
+    )
     for event in events {
       event?.post(tap: .cghidEventTap)
     }
@@ -418,9 +458,6 @@ class Clipboard {
       Paste events posted: count=\(events.count, privacy: .public) \
       vCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) tap=cghidEventTap
       """
-    )
-    AutoPasteLog.logger.notice(
-      "pasteDispatched source=\(source.rawValue, privacy: .public) keyCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil", privacy: .public) tap=cghidEventTap"
     )
     return true
   }

@@ -33,9 +33,6 @@ struct ContentView: View {
             .default.speed(3),
             value: appState.history.pasteStack?.id
           )
-          .onAppear {
-            searchFocused = true
-          }
           .onMouseMove {
             appState.navigator.isKeyboardNavigating = false
           }
@@ -57,6 +54,16 @@ struct ContentView: View {
     .environment(appState)
     .environment(modifierFlags)
     .environment(\.scenePhase, scenePhase)
+    .onChange(of: searchFocused) { _, isFocused in
+      // ISS-445 / T-1150: the dock must not become key just because it opened
+      // (that stole focus from the app the user was typing in). It becomes key
+      // only when the user explicitly asks for text input by clicking the
+      // search field — SwiftUI then sets `searchFocused`, and we make the
+      // panel key from there.
+      if isFocused {
+        AppState.shared.appDelegate?.panel?.becomeKeyForSearchInput()
+      }
+    }
     .onChange(of: appState.isEditingItem) { _, isEditingItem in
       // A sheet's text controls otherwise remain the logical focus target after
       // dismissal, preventing the popup's key handler from receiving shortcuts.

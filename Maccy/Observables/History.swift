@@ -483,12 +483,29 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
     // Capture the previously focused application before the panel closes; the
     // paste is scheduled against it once the panel is gone.
-    let targetApplication = AppState.shared.popup.previousApplication
+    let ownPID = ProcessInfo.processInfo.processIdentifier
+    let frontmostBeforeClose = NSWorkspace.shared.frontmostApplication
+    let panel = AppState.shared.appDelegate?.panel
+    var targetApplication = AppState.shared.popup.previousApplication
+    if targetApplication == nil
+        || targetApplication?.isTerminated == true
+        || targetApplication?.processIdentifier == ownPID {
+      if let frontmostBeforeClose,
+         TrayFocusPolicy.isUsableTarget(frontmostPID: frontmostBeforeClose.processIdentifier, ownPID: ownPID) {
+        targetApplication = frontmostBeforeClose
+      }
+    }
+
+    // Focus-ownership evidence (ISS-445 / T-1150): what was frontmost, whether
+    // the dock had taken key/main or Maccy had become active before we close.
+    AutoPasteLog.logger.notice(
+      "selectBeforeClose source=\(source.rawValue, privacy: .public) action=\(action.rawValue, privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmostBeforeClose), privacy: .public) previousApp=\(TrayFocusPolicy.describe(targetApplication), privacy: .public) panelWasKey=\(panel?.isKeyWindow ?? false, privacy: .public) maccyWasActive=\(NSApp.isActive, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
+    )
 
     AppState.shared.popup.close()
 
     AutoPasteLog.logger.notice(
-      "selection source=\(source.rawValue, privacy: .public) action=\(action.rawValue, privacy: .public) flags=\(modifierFlags.rawValue, privacy: .public) pasteByDefault=\(Defaults[.pasteByDefault], privacy: .public) previousApp=\(targetApplication?.bundleIdentifier ?? "nil", privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
+      "selection source=\(source.rawValue, privacy: .public) action=\(action.rawValue, privacy: .public) flags=\(modifierFlags.rawValue, privacy: .public) pasteByDefault=\(Defaults[.pasteByDefault], privacy: .public) previousApp=\(TrayFocusPolicy.describe(targetApplication), privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
     )
 
     switch action {

@@ -1,5 +1,73 @@
+import AppKit
 import Defaults
 import SwiftUI
+
+/// Pure focus-ownership rules for the tray dock (ISS-445 / T-1150).
+///
+/// Root cause of "clicking a card makes the input I was typing in lose focus
+/// and auto-paste stops working":
+/// 1. `FloatingPanel.open()` called `makeKey()` on the `.nonactivatingPanel`
+///    and `ContentView` focused the search field on appear, so every open took
+///    key-window status away from the previously active app's window. Because
+///    Maccy itself was never the active app, AppKit had no activation
+///    transition to give key-window status back to that window when the dock
+///    closed — the user's input field stayed unfocused and ⌘V went nowhere.
+/// 2. `Clipboard.pasteAfterPopupCloses()` called the deprecated
+///    `activate(options: .activateIgnoringOtherApps)` without yielding
+///    activation, which macOS 14+ cooperative activation can ignore, and then
+///    posted ⌘V without checking which app was actually frontmost.
+///
+/// The rules below are pure so they can be unit-tested without a window server.
+enum TrayFocusPolicy {
+  /// Opening the dock must never make it key (it only becomes key when the
+  /// user explicitly clicks the search field).
+  static let requestsKeyOnOpen = false
+  /// The dock is an auxiliary panel, never a main window.
+  static let canBecomeMain = false
+  /// Poll interval while waiting for the target app to become frontmost again.
+  static let restorePollIntervalMilliseconds = 20
+  /// Upper bound for the wait for `frontmostApplication == target`.
+  static let restoreTimeoutMilliseconds = 500
+  /// Extra time after the target is frontmost for its key window / first
+  /// responder (the user's input field) to come back before ⌘V is posted.
+  static let focusSettleMilliseconds = 100
+  /// Settle used when the target app is unknown.
+  static let unknownTargetSettleMilliseconds = 60
+
+  /// The app that was frontmost when the dock opened is a usable paste target
+  /// unless it is Maccy itself (or nothing).
+  static func isUsableTarget(frontmostPID: pid_t?, ownPID: pid_t) -> Bool {
+    guard let frontmostPID else { return false }
+    return frontmostPID != ownPID
+  }
+
+  /// Whether we have to hand activation back to the target before pasting.
+  static func needsActivation(targetPID: pid_t?, frontmostPID: pid_t?) -> Bool {
+    guard let targetPID else { return false }
+    return frontmostPID != targetPID
+  }
+
+  /// Why posting ⌘V must be aborted (`nil` means it is safe to post).
+  /// Never post into Maccy itself, and never paste into a different app than
+  /// the one the card was selected for.
+  static func abortReason(frontmostPID: pid_t?, ownPID: pid_t, targetPID: pid_t?) -> String? {
+    guard let frontmostPID else { return "noFrontmostApplication" }
+    if frontmostPID == ownPID { return "frontmostIsMaccy" }
+    if let targetPID, frontmostPID != targetPID { return "targetNotFrontmost" }
+    return nil
+  }
+
+  /// `bundle(PID)` for the AutoPaste evidence log.
+  static func describe(_ app: NSRunningApplication?) -> String {
+    guard let app else { return "nil(-1)" }
+    return "\(app.bundleIdentifier ?? "unknown")(\(app.processIdentifier))"
+  }
+
+  static func describePID(_ pid: pid_t?) -> String {
+    guard let pid else { return "nil(-1)" }
+    return "pid(\(pid))"
+  }
+}
 
 // An NSPanel subclass that implements floating panel traits.
 // https://stackoverflow.com/questions/46023769/how-to-show-a-window-without-stealing-focus-on-macos
@@ -7,6 +75,10 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   var isPresented: Bool = false
   var statusBarButton: NSStatusBarButton?
   let onClose: () -> Void
+  /// Global mouse-down monitor that dismisses the non-key dock when the user
+  /// clicks into another app (ISS-445 / T-1150). Without it a dock that never
+  /// becomes key would have no `resignKey()` to close it.
+  private var outsideClickMonitor: Any?
 
   // Explicit (nonisolated) deinit works around a Swift 6.3.3 / Xcode 26.6 compiler crash
   // in the SIL EarlyPerfInliner pass on the synthesized MainActor-isolated deinit of this
@@ -42,6 +114,10 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
 
     animationBehavior = .none
     isFloatingPanel = true
+    // ISS-445 / T-1150: only become key when a control that needs text input
+    // (the search field) is clicked — not when the dock is shown or a card is
+    // clicked.
+    becomesKeyOnlyIfNeeded = true
     // TODO: Automatically detect Chrome autofill that uses window layer 999 and set to screenSaver (1000). See #1403.
     level = .statusBar
     collectionBehavior = [.auxiliary, .stationary, .moveToActiveSpace, .fullScreenAuxiliary]
@@ -88,13 +164,18 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   }
 
   func open(height: CGFloat, at popupPosition: PopupPosition = Defaults[.popupPosition]) {
-    // Remember which application had focus before the popup took key, so the
+    let ownPID = ProcessInfo.processInfo.processIdentifier
+    let frontmostBefore = NSWorkspace.shared.frontmostApplication
+    AutoPasteLog.logger.notice(
+      "openBefore frontmost=\(TrayFocusPolicy.describe(frontmostBefore), privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) keyWindow=\(self.isKeyWindow, privacy: .public) panelKey=\(self.isKeyWindow, privacy: .public)"
+    )
+
+    // Remember which application had focus before the popup opened, so the
     // paste after a card click can be delivered to it (ISS-438 / T-1141).
-    // The panel is non-activating, so frontmost usually stays the target app;
-    // never overwrite the target with Maccy itself.
-    if let frontmost = NSWorkspace.shared.frontmostApplication,
-       frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-      AppState.shared.popup.previousApplication = frontmost
+    // Never overwrite the target with Maccy itself.
+    if let frontmostBefore,
+       TrayFocusPolicy.isUsableTarget(frontmostPID: frontmostBefore.processIdentifier, ownPID: ownPID) {
+      AppState.shared.popup.previousApplication = frontmostBefore
     }
     AppState.shared.popup.notePopupOpened()
 
@@ -119,15 +200,52 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     } else {
       setFrameOrigin(popupPosition.origin(size: frame.size, statusBarButton: statusBarButton))
     }
+    // ISS-445 / T-1150: show the dock without activating Maccy and WITHOUT
+    // `makeKey()`. The dock stays a non-key, non-activating panel so the app
+    // the user was typing in keeps its key window and its input focus. The
+    // panel only becomes key when the user clicks the search field
+    // (`becomeKeyForSearchInput()`).
     orderFrontRegardless()
-    makeKey()
+    startOutsideClickMonitor()
     isPresented = true
+
+    AutoPasteLog.logger.notice(
+      "openAfter frontmost=\(TrayFocusPolicy.describe(NSWorkspace.shared.frontmostApplication), privacy: .public) isKeyWindow=\(self.isKeyWindow, privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelMain=\(self.isMainWindow, privacy: .public) requestsKeyOnOpen=\(TrayFocusPolicy.requestsKeyOnOpen, privacy: .public)"
+    )
 
     if popupPosition == .statusItem {
       DispatchQueue.main.async {
         self.statusBarButton?.isHighlighted = true
       }
     }
+  }
+
+  /// Makes the dock key — ONLY for explicit text input (a click on the search
+  /// field). Everything else keeps the dock non-key (ISS-445 / T-1150).
+  func becomeKeyForSearchInput() {
+    guard isPresented, !isKeyWindow else { return }
+    AutoPasteLog.logger.notice(
+      "dockKeyForSearch frontmost=\(TrayFocusPolicy.describe(NSWorkspace.shared.frontmostApplication), privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public)"
+    )
+    makeKey()
+  }
+
+  private func startOutsideClickMonitor() {
+    guard outsideClickMonitor == nil else { return }
+    outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.isPresented else { return }
+        self.close()
+      }
+    }
+  }
+
+  private func stopOutsideClickMonitor() {
+    guard let outsideClickMonitor else { return }
+    NSEvent.removeMonitor(outsideClickMonitor)
+    self.outsideClickMonitor = nil
   }
 
   func verticallyResize(to newHeight: CGFloat) {
@@ -226,6 +344,16 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     // triggered by a selection is not reset/called twice (ISS-438 / T-1141).
     guard isPresented else { return }
     isPresented = false
+    stopOutsideClickMonitor()
+    let wasKey = isKeyWindow
+    AppState.shared.popup.lastClosePanelWasKey = wasKey
+    if wasKey {
+      // ISS-445 / T-1150: drop the search field as first responder and resign
+      // key BEFORE ordering out, so AppKit can hand key-window status back to
+      // the still-active target app's window.
+      _ = makeFirstResponder(nil)
+      resignKey()
+    }
     super.close()
     let appState = AppState.shared
     appState.preview.state = .closed
@@ -239,6 +367,11 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
   // Allow text inputs inside the panel can receive focus
   override var canBecomeKey: Bool {
     return true
+  }
+
+  // The dock is an auxiliary panel, never a main window (ISS-445 / T-1150).
+  override var canBecomeMain: Bool {
+    return TrayFocusPolicy.canBecomeMain
   }
 }
 

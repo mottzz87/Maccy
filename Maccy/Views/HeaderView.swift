@@ -269,6 +269,16 @@ private struct DockSearchField: View {
       )
     }
     .animation(.easeInOut(duration: 0.18), value: searchFocused)
+    .contentShape(Capsule())
+    // ISS-445 / T-1150: the dock opens as a non-key panel so it never steals
+    // focus; clicking the search field is the explicit request for text input
+    // that makes it key.
+    .simultaneousGesture(
+      TapGesture().onEnded {
+        appState.appDelegate?.panel?.becomeKeyForSearchInput()
+        searchFocused = true
+      }
+    )
     .onChange(of: scenePhase) { _, newPhase in
       if newPhase == .background && !searchQuery.isEmpty {
         searchQuery = ""
