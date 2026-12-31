@@ -644,8 +644,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
     unpinnedIndex = sorter.sort(entries)
     indexGeneration = generation
+    let indexedCount = unpinnedIndex.count
     StartupLog.logger.notice(
-      "indexReady entries=\(unpinnedIndex.count, privacy: .public) elapsedMs=\(Int(Date().timeIntervalSince(startedAt) * 1000), privacy: .public)"
+      "indexReady entries=\(indexedCount, privacy: .public) elapsedMs=\(Int(Date().timeIntervalSince(startedAt) * 1000), privacy: .public)"
     )
     if !searchQuery.isEmpty {
       updateSearchResults()
