@@ -174,7 +174,11 @@ struct KeyHandlingView<Content: View>: View {
           appState.select(flags: .currentModifierFlags, source: .returnKey)
           return .handled
         case .close:
-          appState.popup.close()
+          if !searchQuery.isEmpty {
+            searchQuery = ""
+          } else {
+            appState.popup.close()
+          }
           return .handled
         case .togglePreview:
           appState.preview.togglePreview()
@@ -213,5 +217,93 @@ extension CardStripState {
     guard let index = categories.firstIndex(of: category) else { return }
     pinboardID = nil
     category = categories[(index + delta + categories.count) % categories.count]
+  }
+}
+
+/// KeyChord actions for the dock while it is on screen but NOT key — routed
+/// here by `KeyboardFlowTap` (ISS-453 / T-1162). Mirrors the subset of
+/// `KeyHandlingView.onKeyPress` that makes sense without a focused text field:
+/// arrows move the card selection, Return pastes, Esc clears the search (or
+/// closes), plus the app-level toggles. Returns true when the chord was
+/// consumed (the tap then drops the event so it never reaches the target app).
+@MainActor
+enum DockChordHandler {
+  static func handle(_ chord: KeyChord, appState: AppState) -> Bool {
+    switch chord {
+    case .clearSearch:
+      appState.history.searchQuery = ""
+    case .deleteCurrentItem:
+      if appState.navigator.pasteStackSelected {
+        appState.removePasteStack()
+      } else {
+        appState.deleteSelection()
+      }
+    case .deleteOneCharFromSearch:
+      appState.appDelegate?.panel?.becomeKeyForSearchInput()
+      appState.history.searchQuery = String(appState.history.searchQuery.dropLast())
+    case .deleteLastWordFromSearch:
+      appState.appDelegate?.panel?.becomeKeyForSearchInput()
+      let newQuery = appState.history.searchQuery.split(separator: " ").dropLast().joined(separator: " ")
+      if newQuery.isEmpty {
+        appState.history.searchQuery = ""
+      } else {
+        appState.history.searchQuery = "\(newQuery) "
+      }
+    case .moveToNext:
+      guard NSApp.characterPickerWindow == nil else { return false }
+      // The dock is a horizontal strip of the currently visible cards (search,
+      // tag filter or the normal list), so every arrow key steps through that
+      // same strip and wraps like a carousel.
+      CardStripState.shared.stepSelection(delta: 1, appState: appState)
+    case .moveToLast:
+      guard NSApp.characterPickerWindow == nil else { return false }
+      if CardStripState.shared.category != .all || CardStripState.shared.pinboardID != nil {
+        DockChordHandler.selectVisibleEdge(appState: appState, last: true)
+      } else {
+        appState.navigator.highlightLast()
+      }
+    case .moveToPrevious:
+      guard NSApp.characterPickerWindow == nil else { return false }
+      CardStripState.shared.stepSelection(delta: -1, appState: appState)
+    case .moveToFirst:
+      guard NSApp.characterPickerWindow == nil else { return false }
+      if CardStripState.shared.category != .all || CardStripState.shared.pinboardID != nil {
+        DockChordHandler.selectVisibleEdge(appState: appState, last: false)
+      } else {
+        appState.navigator.highlightFirst()
+      }
+    case .openPreferences:
+      appState.openPreferences()
+    case .pinOrUnpin:
+      appState.togglePin()
+    case .selectCurrentItem:
+      appState.select(flags: .currentModifierFlags, source: .returnKey)
+    case .close:
+      if !appState.history.searchQuery.isEmpty {
+        appState.history.searchQuery = ""
+      } else {
+        appState.popup.close()
+      }
+    case .togglePreview:
+      appState.preview.togglePreview()
+    case .clearHistory, .clearHistoryAll, .extendToNext, .extendToLast,
+         .extendToPrevious, .extendToFirst, .nextCategory, .previousCategory,
+         .ignored, .unknown:
+      return false
+    }
+    return true
+  }
+
+  /// Home/End while a filter (tag, search, type) is active: move the selection
+  /// to the first/last card of the strip's visible list.
+  static func selectVisibleEdge(appState: AppState, last: Bool) {
+    let strip = CardStripState.shared
+    let items = strip.visibleItems
+    guard let item = last ? items.last : items.first else { return }
+    if last {
+      strip.ensureRendered(through: items.count - 1)
+    }
+    appState.navigator.isKeyboardNavigating = true
+    appState.navigator.select(item: item)
   }
 }

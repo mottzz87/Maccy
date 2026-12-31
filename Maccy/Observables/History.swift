@@ -27,6 +27,9 @@ nonisolated struct HistoryIndexEntry: Hashable, Sendable {
   let firstCopiedAt: Date
   let lastCopiedAt: Date
   let numberOfCopies: Int
+
+  /// Metadata anchor used by the full-history tag filter (ISS-453 / T-1162).
+  var anchorKey: String { PinboardStore.anchor(for: firstCopiedAt) }
 }
 
 /// Where a selection came from. Only used to label the `AutoPaste` log lines so
@@ -162,7 +165,15 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   var pressedShortcutItem: HistoryItemDecorator? {
-    guard let event = NSApp.currentEvent else {
+    pressedShortcutItem(for: NSApp.currentEvent)
+  }
+
+  /// Event-based variant used both by the local key monitor (key dock) and by
+  /// `KeyboardFlowTap` (non-key dock, ISS-453 / T-1162): the session-level
+  /// event tap has no `NSApp.currentEvent`, so the NSEvent built from the
+  /// CGEvent is passed in explicitly.
+  func pressedShortcutItem(for event: NSEvent?) -> HistoryItemDecorator? {
+    guard let event else {
       return nil
     }
 
@@ -194,7 +205,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   @ObservationIgnored
   private var unpinnedIndex: [HistoryIndexEntry] = []
   /// The `loadGeneration` the index was built for; `-1` until it is ready.
-  @ObservationIgnored
+  /// Observed (not @ObservationIgnored) so an active tag filter re-resolves
+  /// from the full-history index as soon as the background build finishes
+  /// (ISS-453 / T-1162).
   private(set) var indexGeneration = -1
   @ObservationIgnored
   private var indexBuildTask: Task<Void, Never>?
@@ -688,7 +701,113 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       lastCopiedAt: item.lastCopiedAt,
       numberOfCopies: item.numberOfCopies
     )
-    unpinnedIndex = sorter.sort(unpinnedIndex + [entry])
+    // Binary-search insertion in the already sorted index instead of
+    // re-sorting all 50k entries on every clipboard copy (ISS-453 / T-1162;
+    // T-1161 flagged the full re-sort as both slow and pointless here).
+    let position = Self.insertionIndex(for: entry, in: unpinnedIndex, sortBy: Defaults[.sortBy])
+    unpinnedIndex.insert(entry, at: position)
+  }
+
+  /// Index where `entry` belongs in `sorted` (descending, same comparator as
+  /// `Sorter.sort(_ entries:by:)`). Pure so it can be unit-tested.
+  @MainActor
+  static func insertionIndex(
+    for entry: HistoryIndexEntry,
+    in sorted: [HistoryIndexEntry],
+    sortBy: Sorter.By
+  ) -> Int {
+    var low = 0
+    var high = sorted.count
+    while low < high {
+      let mid = low + (high - low) / 2
+      if sortsBefore(entry, sorted[mid], by: sortBy) {
+        high = mid
+      } else {
+        low = mid + 1
+      }
+    }
+    return low
+  }
+
+  @MainActor
+  static func sortsBefore(_ lhs: HistoryIndexEntry, _ rhs: HistoryIndexEntry, by sortBy: Sorter.By) -> Bool {
+    switch sortBy {
+    case .firstCopiedAt:
+      return lhs.firstCopiedAt > rhs.firstCopiedAt
+    case .numberOfCopies:
+      return lhs.numberOfCopies > rhs.numberOfCopies
+    default:
+      return lhs.lastCopiedAt > rhs.lastCopiedAt
+    }
+  }
+
+  /// Returns the pinned + unpinned cards tagged with the selected board,
+  /// matching the whole stored history rather than only the materialized
+  /// window (T-1161 defect ①: the view-side filter only looked at the last
+  /// 500 cards, so an old tagged card could never be found).
+  ///
+  /// Membership is stored on the tag as a content fingerprint
+  /// (`Pinboard.itemIDs`). Cards tagged by this build also carry a cheap
+  /// anchor (`Pinboard.itemAnchors`, derived from the immutable
+  /// `firstCopiedAt`), so the scan runs over the in-memory `unpinnedIndex`
+  /// metadata — 50k dictionary-free string comparisons, zero content reads,
+  /// no extra fetches for non-matching rows. Only matched entries are
+  /// materialized (already-materialized window cards come straight from
+  /// `decoratorCache`). Tags written by an older build without anchors fall
+  /// back to a fingerprint scan of the materialized cards.
+  @MainActor
+  func taggedItems(fingerprints: Set<String>, anchors: [String: String]) -> [HistoryItemDecorator] {
+    guard !fingerprints.isEmpty else { return [] }
+    var seen = Set<UUID>()
+    var pinnedMatches: [HistoryItemDecorator] = []
+    var unpinnedMatches: [HistoryItemDecorator] = []
+
+    func appendPinned(_ decorator: HistoryItemDecorator) {
+      if seen.insert(decorator.id).inserted {
+        pinnedMatches.append(decorator)
+      }
+    }
+    func appendUnpinned(_ decorator: HistoryItemDecorator) {
+      if seen.insert(decorator.id).inserted {
+        unpinnedMatches.append(decorator)
+      }
+    }
+
+    // Pinned items are materialized in full (few in practice).
+    for decorator in allPinnedItems where fingerprints.contains(PinboardStore.fingerprint(for: decorator.item)) {
+      appendPinned(decorator)
+    }
+
+    // Full history (50,730 rows in the owner's store): match the metadata
+    // index by anchor; nothing is read from storage unless it matched.
+    if isFullHistoryIndexReady {
+      let anchorSet = Set(anchors.values)
+      if !anchorSet.isEmpty {
+        var materialized = 0
+        for entry in unpinnedIndex where anchorSet.contains(entry.anchorKey) {
+          guard materialized < Self.maxSearchResultDecorators else { break }
+          guard let decorator = decorator(for: entry) else { continue }
+          appendUnpinned(decorator)
+          materialized += 1
+        }
+      }
+    }
+
+    // Legacy tags without anchors (or an index that is still being built):
+    // resolve against the materialized window by content fingerprint.
+    for decorator in allUnpinnedItems {
+      guard seen.contains(decorator.id) == false else { continue }
+      if fingerprints.contains(PinboardStore.fingerprint(for: decorator.item)) {
+        appendUnpinned(decorator)
+      }
+    }
+
+    switch Defaults[.pinTo] {
+    case .top:
+      return pinnedMatches + unpinnedMatches
+    case .bottom:
+      return unpinnedMatches + pinnedMatches
+    }
   }
 
   @MainActor

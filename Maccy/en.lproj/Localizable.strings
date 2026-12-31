@@ -72,6 +72,7 @@
 "pinboard_new_title" = "New Tag";
 "pinboard_rename_title" = "Rename Tag";
 "pinboard_name_placeholder" = "Tag name";
+"pinboard_duplicate_name" = "A tag with this name already exists";
 "pinboard_color_title" = "Color";
 "pinboard_create" = "Create";
 "pinboard_save" = "Save";

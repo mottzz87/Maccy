@@ -223,7 +223,12 @@ struct CardListSignature: Hashable {
   var category: CardCategory
   var pinboardID: String?
   var pinboardItems: [String]
+  var pinboardAnchors: [String: String]
   var query: String
+  /// Changes when the full-history index finishes building, so a tag filter
+  /// recomputes from the 50k index instead of the window fallback (ISS-453 /
+  /// T-1162).
+  var indexGeneration: Int
   var pinnedCount: Int
   var unpinnedCount: Int
   var pinnedFirst: UUID?
@@ -235,14 +240,18 @@ struct CardListSignature: Hashable {
     category: CardCategory,
     pinboardID: String?,
     pinboardItems: [String],
+    pinboardAnchors: [String: String],
     query: String,
+    indexGeneration: Int,
     pinned: [HistoryItemDecorator],
     unpinned: [HistoryItemDecorator]
   ) {
     self.category = category
     self.pinboardID = pinboardID
     self.pinboardItems = pinboardItems
+    self.pinboardAnchors = pinboardAnchors
     self.query = query
+    self.indexGeneration = indexGeneration
     self.pinnedCount = pinned.count
     self.unpinnedCount = unpinned.count
     self.pinnedFirst = pinned.first?.id
@@ -582,9 +591,17 @@ struct HistoryCardView: View {
     pinboardStore.fingerprint(for: item)
   }
 
+  /// Metadata anchor stored alongside the tag so the full-history tag filter
+  /// can match this card in the 50k-row index without hashing contents
+  /// (ISS-453 / T-1162).
+  private var cardAnchor: String {
+    PinboardStore.anchor(for: item.item.firstCopiedAt)
+  }
+
   @ViewBuilder
   private var cardContextMenu: some View {
     let fingerprint = cardFingerprint
+    let anchor = cardAnchor
     Menu {
       if pinboardStore.boards.isEmpty {
         Button(LocalizedStringKey("pinboard_no_boards")) {}
@@ -592,7 +609,7 @@ struct HistoryCardView: View {
       } else {
         ForEach(pinboardStore.boards) { board in
           Button {
-            pinboardStore.toggle(fingerprint: fingerprint, inBoard: board.id)
+            pinboardStore.toggle(fingerprint: fingerprint, anchor: anchor, inBoard: board.id)
           } label: {
             Text(
               verbatim: pinboardStore.contains(fingerprint: fingerprint, inBoard: board.id)

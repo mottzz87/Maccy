@@ -208,9 +208,14 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     orderFrontRegardless()
     startOutsideClickMonitor()
     isPresented = true
+    // ISS-453 / T-1162: while the dock stays non-key (PR #14 / ISS-445) give
+    // it the keyboard through a session-level event tap that only lives while
+    // the panel is presented. Installed after the panel is on screen so the
+    // tap can never see a key event that belongs to anything else.
+    KeyboardFlowTap.shared.installIfNeeded()
 
     AutoPasteLog.logger.notice(
-      "openAfter frontmost=\(TrayFocusPolicy.describe(NSWorkspace.shared.frontmostApplication), privacy: .public) isKeyWindow=\(self.isKeyWindow, privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelMain=\(self.isMainWindow, privacy: .public) requestsKeyOnOpen=\(TrayFocusPolicy.requestsKeyOnOpen, privacy: .public)"
+      "openAfter frontmost=\(TrayFocusPolicy.describe(NSWorkspace.shared.frontmostApplication), privacy: .public) isKeyWindow=\(self.isKeyWindow, privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelMain=\(self.isMainWindow, privacy: .public) requestsKeyOnOpen=\(TrayFocusPolicy.requestsKeyOnOpen, privacy: .public) keyTapActive=\(KeyboardFlowTap.shared.isActive, privacy: .public)"
     )
 
     if popupPosition == .statusItem {
@@ -344,6 +349,11 @@ class FloatingPanel<Content: View>: NSPanel, NSWindowDelegate {
     // triggered by a selection is not reset/called twice (ISS-438 / T-1141).
     guard isPresented else { return }
     isPresented = false
+    // ISS-453 / T-1162: tear the keyboard tap down first thing. From here on
+    // no key event can be swallowed by the dock, and the auto-paste flow
+    // below (cooperative activation restore + settle + ⌘V, PR #13/#14) runs
+    // exactly as it did before the tap existed.
+    KeyboardFlowTap.shared.uninstall()
     stopOutsideClickMonitor()
     let wasKey = isKeyWindow
     AppState.shared.popup.lastClosePanelWasKey = wasKey

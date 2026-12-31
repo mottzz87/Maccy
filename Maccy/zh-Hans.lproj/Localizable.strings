@@ -79,6 +79,7 @@
 "pinboard_new_title" = "新建标签";
 "pinboard_rename_title" = "重命名标签";
 "pinboard_name_placeholder" = "标签名称";
+"pinboard_duplicate_name" = "已存在同名标签";
 "pinboard_color_title" = "颜色";
 "pinboard_create" = "创建";
 "pinboard_save" = "保存";
