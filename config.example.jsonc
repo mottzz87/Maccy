@@ -1,0 +1,111 @@
+{
+  // Maccy 基础配置 (JSONC: 支持 // 与 /* */ 注释、尾随逗号)
+  // 路径: ~/Library/Application Support/Maccy/config.jsonc
+  // 改完保存即热重载生效, 无需重启; 在设置页改动也会同步回写到这里。
+  // 只写想改的项也可以, 缺省项保持当前值; 写错的值会被忽略, 不会清空设置。
+
+  // 历史容量: 最多保留多少条 (置顶不计)
+  "historySize": 200,
+  // 托盘里浏览时最多展示多少条最近记录 (20-100000, 搜索仍覆盖全库)
+  "maxDisplayedItems": 500,
+  // 搜索上限: 一次搜索最多物化多少条结果 (50-5000)
+  "searchResultLimit": 300,
+  // 历史保留时长: day | week | month | year | unlimited
+  "historyRetention": "unlimited",
+  // 排序: lastCopiedAt | firstCopiedAt | numberOfCopies
+  "sortBy": "lastCopiedAt",
+  // 剪贴板轮询间隔秒数 (0.1-10)
+  "clipboardCheckInterval": 0.5,
+
+  // 单击/回车默认直接粘贴 (false = 只复制)
+  "pasteByDefault": true,
+  // 默认去除格式粘贴
+  "removeFormattingByDefault": false,
+  // 快速粘贴修饰键: command | option | control | shift
+  "quickPasteModifier": "command",
+  // 纯文本粘贴修饰键: command | option | control | shift
+  "plainTextModifier": "shift",
+
+  // 搜索模式: exact | fuzzy | regexp | mixed
+  "searchMode": "exact",
+  // 搜索高亮: bold | color | italic | underline
+  "highlightMatch": "bold",
+  // 置顶位置: top | bottom
+  "pinTo": "top",
+  // 托盘弹出位置: cursor | statusItem | window | center | lastPosition
+  "popupPosition": "cursor",
+  // 托盘所在屏幕序号 (0 = 主屏)
+  "popupScreen": 0,
+  // 预览自动打开延迟毫秒
+  "previewDelay": 1500,
+  // 自动打开预览
+  "openPreviewAutomatically": true,
+  // 预览宽度
+  "previewWidth": 400,
+  // 图片卡片最大高度
+  "imageMaxHeight": 40,
+  // 托盘窗口尺寸
+  "windowSize": { "width": 450, "height": 800 },
+
+  // 显示搜索框
+  "showSearch": true,
+  // 搜索框可见性: always | duringSearch
+  "searchVisibility": "always",
+  // 显示标题
+  "showTitle": true,
+  // 显示底栏
+  "showFooter": true,
+  // 在菜单栏显示图标
+  "showInStatusBar": true,
+  // 菜单栏图标旁显示最近复制内容
+  "showRecentCopyInMenuBar": false,
+  // 菜单栏图标: maccy | clipboard | scissors | paperclip
+  "menuIcon": "maccy",
+  // 显示特殊符号 (换行/制表等)
+  "showSpecialSymbols": true,
+  // 显示来源 App 图标
+  "showApplicationIcons": false,
+  // 显示颜色色块
+  "showHexColorSwatch": true,
+
+  // 退出时清空历史
+  "clearOnQuit": false,
+  // 清空时同时清系统剪贴板
+  "clearSystemClipboard": false,
+  // 清空前不再弹确认
+  "suppressClearAlert": false,
+
+  // 只记录下面列出的 App (false = 记录除忽略列表外的全部)
+  "ignoreAllAppsExceptListed": false,
+  // 忽略的 App bundle id 列表
+  "ignoredApps": [],
+  // 忽略匹配这些正则的内容
+  "ignoreRegexp": [],
+  // 忽略的剪贴板类型
+  "ignoredPasteboardTypes": ["Pasteboard generator type", "com.agilebits.onepassword", "com.typeit4me.clipping", "de.petermaurer.TransientPasteboardType", "net.antelle.keeweb"],
+  // 启用的剪贴板类型 (空数组 = 暂停记录)
+  "enabledPasteboardTypes": ["public.file-url", "public.html", "public.jpeg", "public.png", "public.rtf", "public.tiff", "public.utf8-plain-text"],
+
+  // 智能分类: enabledCategories 启用的默认分类, customNames 默认分类改名,
+  // secretMinLength/secretMinEntropy 密钥识别阈值, rules 自定义分类规则
+  "smartCategories": {
+"customNames": {},
+"enabledCategories": ["text", "link", "image", "file", "code", "secret"],
+"rules": [],
+"secretMinEntropy": 3.6,
+"secretMinLength": 20
+  },
+  // 标签定义 (只增改不删, 成员关系不受影响): color 可选
+  // red | orange | yellow | green | blue | purple | pink | gray
+  "pinboards": [],
+
+  // 快捷键: 写法如 "cmd+shift+c" / "option+delete" / "control+space", 空字符串 = 无
+  "shortcuts": {
+    "popup": "shift+cmd+c",
+    "pin": "option+p",
+    "delete": "option+delete",
+    "togglePreview": "control+space",
+    "nextCategory": "control+tab",
+    "previousCategory": "control+shift+tab"
+  }
+}

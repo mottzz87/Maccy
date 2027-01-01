@@ -133,7 +133,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// is a SwiftData fetch on cache miss, and 1,000 of those per keystroke
   /// was the search-render jank on a 50k library. 300 is >12 render batches
   /// of scrolling/keyboard navigation; narrowing the query reaches the rest.
-  static let maxSearchResultDecorators = 300
+  static var maxSearchResultDecorators: Int { min(max(Defaults[.searchResultLimit], 50), 5_000) }
   /// Debounce window for search input (ISS-474 / T-1234): long enough that
   /// fast key repeats coalesce into one background match instead of queueing
   /// one scan per keystroke, short enough that stopping typing shows results

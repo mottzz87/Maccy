@@ -145,6 +145,7 @@
 		A1150000000000000000B003 /* CategorySettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F003 /* CategorySettingsPane.swift */; };
 		A1150000000000000000B004 /* SmartCategoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F004 /* SmartCategoryTests.swift */; };
 		A1160000000000000000B004 /* BrandingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1160000000000000000F004 /* BrandingTests.swift */; };
+		A1237000000000000000B002 /* ExternalConfigTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1237000000000000000F002 /* ExternalConfigTests.swift */; };
 		A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */; };
 		DAA072D72C41C574006DDFD2 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D62C41C574006DDFD2 /* AppState.swift */; };
 		DAA072D92C41C5AD006DDFD2 /* Footer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D82C41C5AD006DDFD2 /* Footer.swift */; };
@@ -162,6 +163,7 @@
 		DAA5ACB52C1B803000B58513 /* GeneralSettings.strings in Resources */ = {isa = PBXBuildFile; fileRef = DAA5ACB32C1B803000B58513 /* GeneralSettings.strings */; };
 		DAA5ACCA2C1BEE8A00B58513 /* SoftwareUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA5ACC92C1BEE8A00B58513 /* SoftwareUpdater.swift */; };
 		DAAEB196219694AE00A7883C /* About.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAAEB195219694AE00A7883C /* About.swift */; };
+		A1237000000000000000B001 /* ExternalConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1237000000000000000F001 /* ExternalConfig.swift */; };
 		DAB082962A2B7B850053E463 /* AppStoreReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB082952A2B7B850053E463 /* AppStoreReview.swift */; };
 		DABDE97F2974706C005B32E9 /* KeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABDE97E2974706C005B32E9 /* KeyboardLayout.swift */; };
 		DAC0CA3E2C88E7A4003BF498 /* Fuse in Frameworks */ = {isa = PBXBuildFile; productRef = DAC0CA3D2C88E7A4003BF498 /* Fuse */; };
@@ -538,6 +540,7 @@
 		A1150000000000000000F003 /* CategorySettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySettingsPane.swift; sourceTree = "<group>"; };
 		A1150000000000000000F004 /* SmartCategoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCategoryTests.swift; sourceTree = "<group>"; };
 		A1160000000000000000F004 /* BrandingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = BrandingTests.swift; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.swift; };
+		A1237000000000000000F002 /* ExternalConfigTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalConfigTests.swift; sourceTree = "<group>"; };
 		A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardStripScrollWheelMonitor.swift; sourceTree = "<group>"; };
 		DAA072D62C41C574006DDFD2 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		DAA072D82C41C5AD006DDFD2 /* Footer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footer.swift; sourceTree = "<group>"; };
@@ -594,6 +597,7 @@
 		DAA5ACC82C1BA35E00B58513 /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/GeneralSettings.strings; sourceTree = "<group>"; };
 		DAA5ACC92C1BEE8A00B58513 /* SoftwareUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftwareUpdater.swift; sourceTree = "<group>"; };
 		DAAEB195219694AE00A7883C /* About.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = About.swift; sourceTree = "<group>"; };
+		A1237000000000000000F001 /* ExternalConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalConfig.swift; sourceTree = "<group>"; };
 		DAB082952A2B7B850053E463 /* AppStoreReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreReview.swift; sourceTree = "<group>"; };
 		DAB6265F2CAD7E4F001B720E /* hu */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hu; path = hu.lproj/PinsSettings.strings; sourceTree = "<group>"; };
 		DAB626602CAD7E59001B720E /* hu */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hu; path = hu.lproj/AdvancedSettings.strings; sourceTree = "<group>"; };
@@ -833,6 +837,7 @@
 				A1140000000000000000F004 /* PinboardTests.swift */,
 				A1150000000000000000F004 /* SmartCategoryTests.swift */,
 				A1160000000000000000F004 /* BrandingTests.swift */,
+				A1237000000000000000F002 /* ExternalConfigTests.swift */,
 				DA1EDE422045B35300479723 /* HistoryDecoratorTests.swift */,
 				DAFE2DE8268A9B1B00990986 /* HistoryItemTests.swift */,
 				DA384E85232746D800603999 /* SearchTests.swift */,
@@ -934,6 +939,7 @@
 				DA6373971E4AB9BB00263391 /* Assets.xcassets */,
 				DAEE384D1E3DBEB100DD2966 /* Info.plist */,
 				DAAEB195219694AE00A7883C /* About.swift */,
+				A1237000000000000000F001 /* ExternalConfig.swift */,
 				DA6D98E12AEABE03008A77CE /* Accessibility.swift */,
 				DAEE38461E3DBEB100DD2966 /* AppDelegate.swift */,
 				2FB5BC9F2CD8F73C008B33F4 /* ApplicationImage.swift */,
@@ -1197,6 +1203,7 @@
 				A1140000000000000000B004 /* PinboardTests.swift in Sources */,
 				A1150000000000000000B004 /* SmartCategoryTests.swift in Sources */,
 				A1160000000000000000B004 /* BrandingTests.swift in Sources */,
+				A1237000000000000000B002 /* ExternalConfigTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1268,6 +1275,7 @@
 				DA689FCC2C1D1D510009B887 /* MenuIcon.swift in Sources */,
 				2FD499452FFC489400149F02 /* MovableByWindowBackgroundModifier.swift in Sources */,
 				DAAEB196219694AE00A7883C /* About.swift in Sources */,
+				A1237000000000000000B001 /* ExternalConfig.swift in Sources */,
 				DA6D98E22AEABE03008A77CE /* Accessibility.swift in Sources */,
 				2F0EC7792E7727E3003E2EA9 /* HeightReaderModifier.swift in Sources */,
 				2F578C3D2EFFE8400088B759 /* ItemsProtocol.swift in Sources */,
