@@ -144,6 +144,7 @@
 		A1150000000000000000B002 /* CategoryBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F002 /* CategoryBarView.swift */; };
 		A1150000000000000000B003 /* CategorySettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F003 /* CategorySettingsPane.swift */; };
 		A1150000000000000000B004 /* SmartCategoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F004 /* SmartCategoryTests.swift */; };
+		A1160000000000000000B004 /* BrandingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1160000000000000000F004 /* BrandingTests.swift */; };
 		A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */; };
 		DAA072D72C41C574006DDFD2 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D62C41C574006DDFD2 /* AppState.swift */; };
 		DAA072D92C41C5AD006DDFD2 /* Footer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D82C41C5AD006DDFD2 /* Footer.swift */; };
@@ -536,6 +537,7 @@
 		A1150000000000000000F002 /* CategoryBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryBarView.swift; sourceTree = "<group>"; };
 		A1150000000000000000F003 /* CategorySettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySettingsPane.swift; sourceTree = "<group>"; };
 		A1150000000000000000F004 /* SmartCategoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCategoryTests.swift; sourceTree = "<group>"; };
+		A1160000000000000000F004 /* BrandingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = BrandingTests.swift; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.swift; };
 		A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardStripScrollWheelMonitor.swift; sourceTree = "<group>"; };
 		DAA072D62C41C574006DDFD2 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		DAA072D82C41C5AD006DDFD2 /* Footer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footer.swift; sourceTree = "<group>"; };
@@ -830,6 +832,7 @@
 				DA360DB21E3DF137005C6F6B /* HistoryTests.swift */,
 				A1140000000000000000F004 /* PinboardTests.swift */,
 				A1150000000000000000F004 /* SmartCategoryTests.swift */,
+				A1160000000000000000F004 /* BrandingTests.swift */,
 				DA1EDE422045B35300479723 /* HistoryDecoratorTests.swift */,
 				DAFE2DE8268A9B1B00990986 /* HistoryItemTests.swift */,
 				DA384E85232746D800603999 /* SearchTests.swift */,
@@ -1042,7 +1045,7 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastSwiftUpdateCheck = 0920;
 				LastUpgradeCheck = 1520;
-				ORGANIZATIONNAME = p0deje;
+				ORGANIZATIONNAME = mottzz87;
 				TargetAttributes = {
 					DA0EE7B5204657830025FC60 = {
 						CreatedOnToolsVersion = 9.2;
@@ -1193,6 +1196,7 @@
 				DA360DB31E3DF137005C6F6B /* HistoryTests.swift in Sources */,
 				A1140000000000000000B004 /* PinboardTests.swift in Sources */,
 				A1150000000000000000B004 /* SmartCategoryTests.swift in Sources */,
+				A1160000000000000000B004 /* BrandingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1922,7 +1926,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 63;
+				CURRENT_PROJECT_VERSION = 64;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = MN3X4648SC;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1938,7 +1942,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.8.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.p0deje.Maccy;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1958,7 +1962,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 63;
+				CURRENT_PROJECT_VERSION = 64;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = MN3X4648SC;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1973,7 +1977,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.8.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.p0deje.Maccy;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
