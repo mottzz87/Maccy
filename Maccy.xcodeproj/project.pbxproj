@@ -139,6 +139,10 @@
 		A1140000000000000000B002 /* PinboardBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F002 /* PinboardBarView.swift */; };
 		A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F003 /* HistoryCardDrag.swift */; };
 		A1140000000000000000B004 /* PinboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F004 /* PinboardTests.swift */; };
+		A1150000000000000000B001 /* SmartCategoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F001 /* SmartCategoryStore.swift */; };
+		A1150000000000000000B002 /* CategoryBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F002 /* CategoryBarView.swift */; };
+		A1150000000000000000B003 /* CategorySettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F003 /* CategorySettingsPane.swift */; };
+		A1150000000000000000B004 /* SmartCategoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F004 /* SmartCategoryTests.swift */; };
 		A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */; };
 		DAA072D72C41C574006DDFD2 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D62C41C574006DDFD2 /* AppState.swift */; };
 		DAA072D92C41C5AD006DDFD2 /* Footer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA072D82C41C5AD006DDFD2 /* Footer.swift */; };
@@ -526,6 +530,10 @@
 		A1140000000000000000F002 /* PinboardBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardBarView.swift; sourceTree = "<group>"; };
 		A1140000000000000000F003 /* HistoryCardDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryCardDrag.swift; sourceTree = "<group>"; };
 		A1140000000000000000F004 /* PinboardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardTests.swift; sourceTree = "<group>"; };
+		A1150000000000000000F001 /* SmartCategoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCategoryStore.swift; sourceTree = "<group>"; };
+		A1150000000000000000F002 /* CategoryBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryBarView.swift; sourceTree = "<group>"; };
+		A1150000000000000000F003 /* CategorySettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySettingsPane.swift; sourceTree = "<group>"; };
+		A1150000000000000000F004 /* SmartCategoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCategoryTests.swift; sourceTree = "<group>"; };
 		A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardStripScrollWheelMonitor.swift; sourceTree = "<group>"; };
 		DAA072D62C41C574006DDFD2 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		DAA072D82C41C5AD006DDFD2 /* Footer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footer.swift; sourceTree = "<group>"; };
@@ -736,6 +744,7 @@
 				DA740D782C21E6B0007B1A36 /* AdvancedSettings.strings */,
 				DA689FC32C1CF0F00009B887 /* AppearanceSettingsPane.swift */,
 				DA689FCD2C1DEE570009B887 /* AppearanceSettings.strings */,
+				A1150000000000000000F003 /* CategorySettingsPane.swift */,
 				DAA5ACB12C1B3F8800B58513 /* GeneralSettingsPane.swift */,
 				DAA5ACB32C1B803000B58513 /* GeneralSettings.strings */,
 				DA9C3C632C20E1E80056795D /* IgnoreSettingsPane */,
@@ -766,6 +775,7 @@
 				DA1969112C3F0DD200258481 /* HistoryItemView.swift */,
 				DAA072D42C40AC52006DDFD2 /* HistoryListView.swift */,
 				A1121000000000000000F001 /* HistoryCardView.swift */,
+				A1150000000000000000F002 /* CategoryBarView.swift */,
 				A1140000000000000000F002 /* PinboardBarView.swift */,
 				A1140000000000000000F003 /* HistoryCardDrag.swift */,
 				A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */,
@@ -816,6 +826,7 @@
 				DAE2850123225BD90080E394 /* ColorImageTests.swift */,
 				DA360DB21E3DF137005C6F6B /* HistoryTests.swift */,
 				A1140000000000000000F004 /* PinboardTests.swift */,
+				A1150000000000000000F004 /* SmartCategoryTests.swift */,
 				DA1EDE422045B35300479723 /* HistoryDecoratorTests.swift */,
 				DAFE2DE8268A9B1B00990986 /* HistoryItemTests.swift */,
 				DA384E85232746D800603999 /* SearchTests.swift */,
@@ -838,6 +849,7 @@
 				DA3BCB8D2C3E015000B01BC1 /* ModifierFlags.swift */,
 				2FD4993D2FFBA57400149F02 /* PinManager.swift */,
 				A1140000000000000000F001 /* PinboardStore.swift */,
+				A1150000000000000000F001 /* SmartCategoryStore.swift */,
 				DAE8F5D32C43262B00851CA9 /* Popup.swift */,
 				2F578C3E2EFFE8720088B759 /* SlideoutController.swift */,
 			);
@@ -1177,6 +1189,7 @@
 				FFFC00000000000000000003 /* UnsafeForTitleLayoutTests.swift in Sources */,
 				DA360DB31E3DF137005C6F6B /* HistoryTests.swift in Sources */,
 				A1140000000000000000B004 /* PinboardTests.swift in Sources */,
+				A1150000000000000000B004 /* SmartCategoryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1191,6 +1204,9 @@
 				DAA072D52C40AC52006DDFD2 /* HistoryListView.swift in Sources */,
 				A1121000000000000000B001 /* HistoryCardView.swift in Sources */,
 				A1140000000000000000B001 /* PinboardStore.swift in Sources */,
+				A1150000000000000000B001 /* SmartCategoryStore.swift in Sources */,
+				A1150000000000000000B002 /* CategoryBarView.swift in Sources */,
+				A1150000000000000000B003 /* CategorySettingsPane.swift in Sources */,
 				A1140000000000000000B002 /* PinboardBarView.swift in Sources */,
 				A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */,
 				A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */,

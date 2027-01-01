@@ -76,6 +76,8 @@ enum DockPalette {
       return scheme == .dark ? color(0xC76B08) : color(0xD97706)
     case .image:
       return scheme == .dark ? color(0x654DC4) : color(0x6E56CF)
+    case .video:
+      return scheme == .dark ? color(0xBE185D) : color(0xDB2777)
     }
   }
 
@@ -95,6 +97,10 @@ enum DockPalette {
       return color(0xD97706)
     case .images:
       return color(0x6E56CF)
+    case .video:
+      return color(0xDB2777)
+    case .bankCard:
+      return color(0x16A34A)
     }
   }
 }
@@ -107,6 +113,7 @@ enum CardKind: String, Sendable {
   case code
   case secret
   case image
+  case video
   case file
 
   var titleKey: String {
@@ -121,6 +128,8 @@ enum CardKind: String, Sendable {
       return "card_kind_secret"
     case .image:
       return "card_kind_image"
+    case .video:
+      return "card_kind_video"
     case .file:
       return "card_kind_file"
     }
@@ -153,13 +162,25 @@ enum CardClassifier {
       return .image
     }
     if item.hasFileURLs {
-      return .file
+      return VideoFileDetector.isVideo(item.item) ? .video : .file
     }
     let preview = item.previewText.string
-    if preview.isEmpty {
-      return classify(text: item.title[...])
+    let kind = preview.isEmpty
+      ? classify(text: item.title[...])
+      : classify(text: preview[...])
+    if let assigned = SmartCategoryStore.shared.ruleAssignedCategory(for: item.item) {
+      switch assigned {
+      case .secrets:
+        return .secret
+      case .links:
+        return .link
+      case .video where item.hasFileURLs:
+        return .video
+      default:
+        break
+      }
     }
-    return classify(text: preview[...])
+    return kind
   }
 
   static func classify(text raw: Substring) -> CardKind {
@@ -175,6 +196,10 @@ enum CardClassifier {
     }
 
     for token in secretPrefixes where firstLine.hasPrefix(token) || prefix.hasPrefix(token) {
+      return .secret
+    }
+
+    if SecretDetector.isSecret(String(firstLine)) {
       return .secret
     }
 
@@ -194,12 +219,14 @@ enum CardClassifier {
 
 // MARK: - Category filter state (pure UI, never persisted)
 
-enum CardCategory: String, CaseIterable, Identifiable, Hashable {
+nonisolated enum CardCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
   case all
-  case pinned
-  case links
-  case secrets
   case images
+  case video
+  case bankCard
+  case secrets
+  case links
+  case pinned
 
   var id: String { rawValue }
 
@@ -207,15 +234,69 @@ enum CardCategory: String, CaseIterable, Identifiable, Hashable {
     switch self {
     case .all:
       return "card_category_all"
-    case .pinned:
-      return "card_category_pinned"
-    case .links:
-      return "card_category_links"
-    case .secrets:
-      return "card_category_secrets"
     case .images:
       return "card_category_images"
+    case .video:
+      return "card_category_video"
+    case .bankCard:
+      return "card_category_bank_card"
+    case .secrets:
+      return "card_category_secrets"
+    case .links:
+      return "card_category_links"
+    case .pinned:
+      return "card_category_pinned"
     }
+  }
+
+  var localizedTitle: String {
+    NSLocalizedString(titleKey, comment: "")
+  }
+
+  /// Unified built-in matcher (ISS-454 successor): every built-in category
+  /// answers membership for a stored item from its content. Custom rules that
+  /// target a category are layered on top by `SmartCategorySettings`.
+  @MainActor
+  func matches(_ item: HistoryItem) -> Bool {
+    matches(item, settings: .default)
+  }
+
+  @MainActor
+  func matches(_ item: HistoryItem, settings: SmartCategorySettings) -> Bool {
+    switch self {
+    case .all:
+      return true
+    case .pinned:
+      return item.pin != nil
+    case .images:
+      return item.imageData != nil
+    case .video:
+      return VideoFileDetector.isVideo(item)
+    case .bankCard:
+      return BankCardDetector.isValid(Self.plainText(of: item))
+    case .secrets:
+      return SecretDetector.isSecret(
+        Self.plainText(of: item),
+        minLength: settings.secretMinLength,
+        minEntropy: settings.secretMinEntropy
+      )
+    case .links:
+      return Self.looksLikeLink(Self.plainText(of: item))
+    }
+  }
+
+  @MainActor
+  static func plainText(of item: HistoryItem) -> String {
+    if let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return text
+    }
+    return item.title
+  }
+
+  nonisolated static func looksLikeLink(_ text: String) -> Bool {
+    let trimmed = text.drop(while: { $0.isWhitespace })
+    let firstLine = trimmed.prefix(while: { !$0.isNewline }).drop(while: { $0 == " " || $0 == "\t" })
+    return firstLine.hasPrefix("http://") || firstLine.hasPrefix("https://")
   }
 }
 
@@ -229,6 +310,10 @@ struct CardListSignature: Hashable {
   /// recomputes from the 50k index instead of the window fallback (ISS-453 /
   /// T-1162).
   var indexGeneration: Int
+  /// Changes when smart category toggles or custom rules are edited in
+  /// Settings, so a category filter / rule-based category re-resolves.
+  var categoryGeneration: Int
+  var categoryRulesSignature: String
   var pinnedCount: Int
   var unpinnedCount: Int
   var pinnedFirst: UUID?
@@ -243,6 +328,8 @@ struct CardListSignature: Hashable {
     pinboardAnchors: [String: String],
     query: String,
     indexGeneration: Int,
+    categoryGeneration: Int = 0,
+    categoryRulesSignature: String = "",
     pinned: [HistoryItemDecorator],
     unpinned: [HistoryItemDecorator]
   ) {
@@ -252,6 +339,8 @@ struct CardListSignature: Hashable {
     self.pinboardAnchors = pinboardAnchors
     self.query = query
     self.indexGeneration = indexGeneration
+    self.categoryGeneration = categoryGeneration
+    self.categoryRulesSignature = categoryRulesSignature
     self.pinnedCount = pinned.count
     self.unpinnedCount = unpinned.count
     self.pinnedFirst = pinned.first?.id
@@ -293,12 +382,11 @@ enum CardListBuilder {
       return pinned + unpinned
     case .pinned:
       return pinned
-    case .links:
-      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .link }
-    case .secrets:
-      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .secret }
-    case .images:
-      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .image }
+    case .links, .secrets, .images, .video, .bankCard:
+      let store = SmartCategoryStore.shared
+      return filter(pinned: pinned, unpinned: unpinned) {
+        store.matches(category: category, item: $0.item)
+      }
     }
   }
 
@@ -655,6 +743,17 @@ struct HistoryCardView: View {
       pinboardStore.removeFromAllBoards(fingerprint: fingerprint)
     }
     .disabled(!pinboardStore.isInAnyBoard(fingerprint: fingerprint))
+
+    Divider()
+
+    // Every card can be deleted on its own, not only via the keyboard or
+    // VoiceOver action. Deleting also drops the card's tag memberships.
+    Button(role: .destructive) {
+      appState.history.delete(item)
+    } label: {
+      Text(LocalizedStringKey("history_item_delete_action"))
+    }
+    .accessibilityIdentifier("history-item-delete")
   }
 
   private var tagPopover: some View {
@@ -806,6 +905,11 @@ struct HistoryCardView: View {
               .frame(width: 7, height: 7)
               .shadow(color: Color.black.opacity(0.14), radius: 0.75)
           }
+          if kind == .video {
+            Image(systemName: "film")
+              .font(.system(size: 10, weight: .semibold))
+              .accessibilityHidden(true)
+          }
           Text(LocalizedStringKey(kind.titleKey))
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
@@ -857,6 +961,8 @@ struct HistoryCardView: View {
       switch kind {
       case .image:
         imageBody
+      case .video:
+        videoBody
       case .secret:
         secretBody
           .padding(.horizontal, 12)
@@ -879,6 +985,34 @@ struct HistoryCardView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .frame(height: Popup.cardBodyHeight - (hasTags ? 21 : 0))
     .clipped()
+  }
+
+  private var videoDisplayName: String {
+    if let url = item.item.fileURLs.first {
+      return url.lastPathComponent
+    }
+    return item.title
+  }
+
+  /// Video cards never store video bytes: they show a play/film badge and the
+  /// file name, and copy/drag through the existing `.fileURL` path so they can
+  /// be pasted straight into Finder, players, chat apps or browsers.
+  @ViewBuilder
+  private var videoBody: some View {
+    VStack(spacing: 8) {
+      Image(systemName: "play.rectangle.fill")
+        .font(.system(size: 32, weight: .medium))
+        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+        .accessibilityHidden(true)
+      Text(verbatim: videoDisplayName)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .truncationMode(.middle)
+    }
+    .padding(.horizontal, 12)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   @ViewBuilder
@@ -1029,6 +1163,8 @@ struct HistoryCardView: View {
     switch kind {
     case .image:
       return item.imageSize ?? NSLocalizedString("card_kind_image", comment: "")
+    case .video:
+      return videoDisplayName
     case .file:
       let count = item.item.fileURLs.count
       return String(format: NSLocalizedString("card_files_format", comment: ""), count)

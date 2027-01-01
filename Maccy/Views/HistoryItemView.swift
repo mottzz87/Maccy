@@ -68,5 +68,13 @@ struct HistoryItemView: View {
     .accessibilityAction(named: Text("history_item_delete_action")) {
       appState.history.delete(item)
     }
+    .contextMenu {
+      Button(role: .destructive) {
+        appState.history.delete(item)
+      } label: {
+        Text(LocalizedStringKey("history_item_delete_action"))
+      }
+      .accessibilityIdentifier("history-item-delete")
+    }
   }
 }

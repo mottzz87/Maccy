@@ -36,10 +36,13 @@ class Footer: ItemsContainer {
           confirm: "clear_alert_confirm",
           cancel: "clear_alert_cancel"
         ),
+        dynamicConfirmationMessage: { Footer.clearConfirmationMessage(includePinned: false) },
         suppressConfirmation: suppressClearAlert
       ) {
         Task { @MainActor in
-          AppState.shared.history.clear()
+          // Bottom-right clear follows the active category or tag filter:
+          // only items in that scope are deleted; pinned items are kept.
+          await AppState.shared.history.clear(scope: Footer.activeScope())
         }
       },
       FooterItem(
@@ -52,10 +55,11 @@ class Footer: ItemsContainer {
           confirm: "clear_alert_confirm",
           cancel: "clear_alert_cancel"
         ),
+        dynamicConfirmationMessage: { Footer.clearConfirmationMessage(includePinned: true) },
         suppressConfirmation: suppressClearAlert
       ) {
         Task { @MainActor in
-          AppState.shared.history.clearAll()
+          await AppState.shared.history.clear(scope: .allIncludingPinned)
         }
       },
       FooterItem(
@@ -80,5 +84,57 @@ class Footer: ItemsContainer {
         AppState.shared.quit()
       }
     ]
+  }
+
+  /// Category / tag currently filtering the card strip, resolved to the
+  /// clear scope the bottom-right clear action will delete.
+  static func activeScope() -> ClearScope {
+    let strip = CardStripState.shared
+    if let pinboardID = strip.pinboardID,
+       PinboardStore.shared.board(withID: pinboardID) != nil {
+      return .pinboard(pinboardID)
+    }
+    if strip.category != .all {
+      return .category(strip.category)
+    }
+    return .all
+  }
+
+  /// Confirmation text naming the clear scope and item count, with pinned
+  /// items called out as preserved (except clear-all). Called from the
+  /// confirmation dialog on the main actor.
+  static func clearConfirmationMessage(includePinned: Bool) -> String {
+    MainActor.assumeIsolated {
+      let scope: ClearScope = includePinned ? .allIncludingPinned : activeScope()
+      let info = AppState.shared.history.clearScope(scope: scope)
+      if info.includesPinned {
+        return String(
+          format: NSLocalizedString("clear_all_alert_message_format", comment: ""),
+          info.count
+        )
+      }
+      switch scope {
+      case .pinboard:
+        return String(
+          format: NSLocalizedString("clear_board_alert_message_format", comment: ""),
+          info.scopeName ?? "",
+          info.count,
+          info.pinnedPreserved
+        )
+      case .category:
+        return String(
+          format: NSLocalizedString("clear_category_alert_message_format", comment: ""),
+          info.scopeName ?? "",
+          info.count,
+          info.pinnedPreserved
+        )
+      default:
+        return String(
+          format: NSLocalizedString("clear_alert_message_format", comment: ""),
+          info.count,
+          info.pinnedPreserved
+        )
+      }
+    }
   }
 }
