@@ -237,22 +237,48 @@ final class ExternalConfig {
     if let categories = values["smartCategories"],
        let data = try? JSONSerialization.data(withJSONObject: categories),
        let decoded = try? JSONDecoder().decode(SmartCategorySettings.self, from: data) {
-      Defaults[.smartCategorySettings] = decoded.normalized()
+      var settings = decoded.normalized()
+      if (categories as? [String: Any])?["categoryOrder"] == nil {
+        // Older/partial files without categoryOrder keep the in-app drag
+        // order instead of resetting the pills to the default order.
+        settings = SmartCategorySettings(
+          enabledCategories: settings.enabledCategories,
+          customNames: settings.customNames,
+          secretMinLength: settings.secretMinLength,
+          secretMinEntropy: settings.secretMinEntropy,
+          rules: settings.rules,
+          categoryOrder: Defaults[.smartCategorySettings].categoryOrder
+        ).normalized()
+      }
+      Defaults[.smartCategorySettings] = settings
+      SmartCategoryStore.shared.reloadFromDefaults()
     }
 
-    // Tag definitions only ({name, color}); membership is never touched and
-    // boards missing from the file are kept, so editing can't lose tags.
+    // Tag definitions ({name, color}) in display order; membership is never
+    // touched and boards missing from the file are kept after the listed ones,
+    // so editing can't lose tags. The array order becomes the pill order in
+    // the header and in Settings (ISS-477 / T-1239).
     if let boards = values["pinboards"] as? [[String: Any]] {
-      var data = Defaults[.pinboards]
+      let current = Defaults[.pinboards]
+      var ordered: [Pinboard] = []
       for entry in boards {
         guard let name = entry["name"] as? String, !name.isEmpty else { continue }
         let color = (entry["color"] as? String).flatMap(PinboardColor.init(rawValue:)) ?? .blue
-        if let index = data.boards.firstIndex(where: { $0.name == name }) {
-          data.boards[index].color = color
+        if let existing = current.boards.first(where: { $0.name == name }) {
+          guard !ordered.contains(where: { $0.id == existing.id }) else { continue }
+          var updated = existing
+          updated.color = color
+          ordered.append(updated)
         } else {
-          data.boards.append(Pinboard(name: name, color: color))
+          guard !ordered.contains(where: { $0.name == name }) else { continue }
+          ordered.append(Pinboard(name: name, color: color))
         }
       }
+      for board in current.boards where !ordered.contains(where: { $0.id == board.id }) {
+        ordered.append(board)
+      }
+      var data = current
+      data.boards = ordered
       Defaults[.pinboards] = data
       PinboardStore.shared.reloadFromDefaults()
     }
@@ -541,10 +567,10 @@ final class ExternalConfig {
       // 启用的剪贴板类型 (空数组 = 暂停记录)
       "enabledPasteboardTypes": \(json(Defaults[.enabledPasteboardTypes].map(\.rawValue).sorted())),
 
-      // 智能分类: enabledCategories 启用的默认分类, customNames 默认分类改名,
-      // secretMinLength/secretMinEntropy 密钥识别阈值, rules 自定义分类规则
+      // 智能分类: enabledCategories 启用的默认分类, categoryOrder 默认分类显示顺序,
+      // customNames 默认分类改名, secretMinLength/secretMinEntropy 密钥识别阈值, rules 自定义分类规则
       "smartCategories": \(pretty(categories)),
-      // 标签定义 (只增改不删, 成员关系不受影响): color 可选
+      // 标签定义 (只增改不删, 成员关系不受影响; 数组顺序即主界面顶栏与设置页的标签显示顺序): color 可选
       // red | orange | yellow | green | blue | purple | pink | gray
       "pinboards": \(pretty(boards)),
 

@@ -184,6 +184,36 @@ final class PinboardStore {
     persist()
   }
 
+  // MARK: - Ordering
+
+  /// Moves the tag `id` to sit directly before or after `targetID`. Used by
+  /// drag-to-reorder in the header tag bar and in Settings; both read
+  /// `boards` so they always show the same order. Membership and anchors stay
+  /// attached to each tag, and the new order is persisted (and written back to
+  /// the external config file by `ExternalConfig`, ISS-476).
+  func moveBoard(id: String, relativeTo targetID: String, after: Bool) {
+    guard id != targetID,
+          let from = boards.firstIndex(where: { $0.id == id }) else { return }
+    let before = boards
+    let moved = boards.remove(at: from)
+    guard let targetIndex = boards.firstIndex(where: { $0.id == targetID }) else {
+      boards = before
+      return
+    }
+    boards.insert(moved, at: after ? targetIndex + 1 : targetIndex)
+    guard boards != before else { return }
+    persist()
+  }
+
+  /// Same reorder in SwiftUI `ForEach.onMove` form (list reorder and tests);
+  /// out-of-range boundaries are clamped by `moveElements`.
+  func moveBoards(from source: IndexSet, to destination: Int) {
+    let before = boards
+    boards.moveElements(from: source, to: destination)
+    guard boards != before else { return }
+    persist()
+  }
+
   // MARK: - Card membership
 
   func board(withID id: String) -> Pinboard? {

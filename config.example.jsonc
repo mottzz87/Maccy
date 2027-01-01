@@ -86,16 +86,17 @@
   // 启用的剪贴板类型 (空数组 = 暂停记录)
   "enabledPasteboardTypes": ["public.file-url", "public.html", "public.jpeg", "public.png", "public.rtf", "public.tiff", "public.utf8-plain-text"],
 
-  // 智能分类: enabledCategories 启用的默认分类, customNames 默认分类改名,
-  // secretMinLength/secretMinEntropy 密钥识别阈值, rules 自定义分类规则
+  // 智能分类: enabledCategories 启用的默认分类, categoryOrder 默认分类显示顺序,
+  // customNames 默认分类改名, secretMinLength/secretMinEntropy 密钥识别阈值, rules 自定义分类规则
   "smartCategories": {
+"categoryOrder": ["all", "images", "video", "bankCard", "secrets", "links", "pinned"],
 "customNames": {},
 "enabledCategories": ["text", "link", "image", "file", "code", "secret"],
 "rules": [],
 "secretMinEntropy": 3.6,
 "secretMinLength": 20
   },
-  // 标签定义 (只增改不删, 成员关系不受影响): color 可选
+  // 标签定义 (只增改不删, 成员关系不受影响; 数组顺序即主界面顶栏与设置页的标签显示顺序): color 可选
   // red | orange | yellow | green | blue | purple | pink | gray
   "pinboards": [],
 

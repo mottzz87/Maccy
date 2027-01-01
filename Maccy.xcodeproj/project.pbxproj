@@ -139,6 +139,7 @@
 		A1140000000000000000B001 /* PinboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F001 /* PinboardStore.swift */; };
 		A1140000000000000000B002 /* PinboardBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F002 /* PinboardBarView.swift */; };
 		A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F003 /* HistoryCardDrag.swift */; };
+		A1239000000000000000B001 /* TagReorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1239000000000000000F001 /* TagReorder.swift */; };
 		A1140000000000000000B004 /* PinboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1140000000000000000F004 /* PinboardTests.swift */; };
 		A1150000000000000000B001 /* SmartCategoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F001 /* SmartCategoryStore.swift */; };
 		A1150000000000000000B002 /* CategoryBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F002 /* CategoryBarView.swift */; };
@@ -534,6 +535,7 @@
 		A1140000000000000000F001 /* PinboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardStore.swift; sourceTree = "<group>"; };
 		A1140000000000000000F002 /* PinboardBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardBarView.swift; sourceTree = "<group>"; };
 		A1140000000000000000F003 /* HistoryCardDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryCardDrag.swift; sourceTree = "<group>"; };
+		A1239000000000000000F001 /* TagReorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagReorder.swift; sourceTree = "<group>"; };
 		A1140000000000000000F004 /* PinboardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinboardTests.swift; sourceTree = "<group>"; };
 		A1150000000000000000F001 /* SmartCategoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCategoryStore.swift; sourceTree = "<group>"; };
 		A1150000000000000000F002 /* CategoryBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryBarView.swift; sourceTree = "<group>"; };
@@ -786,6 +788,7 @@
 				A1150000000000000000F002 /* CategoryBarView.swift */,
 				A1140000000000000000F002 /* PinboardBarView.swift */,
 				A1140000000000000000F003 /* HistoryCardDrag.swift */,
+				A1239000000000000000F001 /* TagReorder.swift */,
 				A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */,
 				A1170000000000000000F001 /* VideoThumbnailCache.swift */,
 				2F0EC7882E7743D9003E2EA9 /* HoverSelectionModifier.swift */,
@@ -1223,6 +1226,7 @@
 				A1150000000000000000B003 /* CategorySettingsPane.swift in Sources */,
 				A1140000000000000000B002 /* PinboardBarView.swift in Sources */,
 				A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */,
+				A1239000000000000000B001 /* TagReorder.swift in Sources */,
 				A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */,
 				A1170000000000000000B001 /* VideoThumbnailCache.swift in Sources */,
 				2F578C422EFFE8920088B759 /* SlideoutContentView.swift in Sources */,

@@ -1,3 +1,4 @@
+import Defaults
 import XCTest
 @testable import Maccy
 
@@ -49,5 +50,34 @@ final class ExternalConfigTests: XCTestCase {
     XCTAssertNotNil(values?["shortcuts"] as? [String: String])
     XCTAssertNotNil(values?["smartCategories"])
     XCTAssertNotNil(values?["pinboards"])
+  }
+
+  /// ISS-477 / T-1239: the dragged category order and tag order are written to
+  /// the external config in the same order the header/Settings show.
+  @MainActor
+  func testTemplateWritesCategoryOrderAndPinboardOrder() {
+    let savedCategories = Defaults[.smartCategorySettings]
+    let savedBoards = Defaults[.pinboards]
+    defer {
+      Defaults[.smartCategorySettings] = savedCategories
+      Defaults[.pinboards] = savedBoards
+      SmartCategoryStore.shared.reloadFromDefaults()
+      PinboardStore.shared.reloadFromDefaults()
+    }
+    let order = ["all", "links", "images", "video", "bankCard", "secrets", "pinned"]
+    Defaults[.smartCategorySettings] = SmartCategorySettings(categoryOrder: order).normalized()
+    var data = PinboardData()
+    data.boards = [
+      Pinboard(name: "Later", color: .green),
+      Pinboard(name: "First", color: .red)
+    ]
+    Defaults[.pinboards] = data
+
+    let template = ExternalConfig.renderTemplate()
+    let values = ExternalConfig.parse(template)
+    let categories = values?["smartCategories"] as? [String: Any]
+    XCTAssertEqual(categories?["categoryOrder"] as? [String], order)
+    let boards = values?["pinboards"] as? [[String: Any]]
+    XCTAssertEqual(boards?.compactMap { $0["name"] as? String }, ["Later", "First"])
   }
 }
