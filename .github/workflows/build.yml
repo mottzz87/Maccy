@@ -124,6 +124,8 @@ jobs:
           echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
+        # artifact 只是副本，上传超时不许卡住后面的发 Release/appcast
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Maccy-macOS-arm64-${{ steps.version.outputs.version }}
