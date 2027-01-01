@@ -14,8 +14,9 @@ struct CategorySettingsPane: View {
 
   /// All built-in categories including 「全部」 in the shared persisted
   /// display order (hidden ones keep their slot): every default category can
-  /// be renamed here (T-1226) and dragged to reorder (T-1239); only
-  /// non-`.all` ones can be hidden.
+  /// be renamed here (T-1226); only non-`.all` ones can be hidden. The order
+  /// is read-only in Settings and mirrors reordering done in the header bar
+  /// (T-1239 / T-1243).
   private var builtInCategories: [CardCategory] {
     store.orderedCategories
   }
@@ -107,7 +108,7 @@ struct CategorySettingsPane: View {
         Divider()
 
         HStack(spacing: 5) {
-          Image(systemName: "line.3.horizontal")
+          Image(systemName: "info.circle")
             .font(.system(size: 10, weight: .semibold))
           Text("tag_reorder_hint")
             .font(.system(size: 11))
@@ -135,8 +136,9 @@ struct CategorySettingsPane: View {
   // MARK: Custom tag order
 
   /// Custom tag list in the same persisted order as the header tag bar
-  /// (ISS-477 / T-1239); dragging a row (grip/whole row) reorders the shared
-  /// `PinboardStore.boards` array and both surfaces update live.
+  /// (ISS-477 / T-1239). Read-only here (T-1243): tags are reordered by
+  /// dragging on the header bar, and this list mirrors `PinboardStore.boards`
+  /// live.
   private var pinboardsSection: some View {
     VStack(alignment: .leading, spacing: 10) {
       sectionTitle("pinboard_settings_title", systemImage: "tag")
@@ -355,9 +357,6 @@ private struct CategoryToggleCard: View {
   @Binding var name: String
   let defaultName: String
 
-  @State private var insertionEdge: TagReorderEdge?
-  @State private var cardSize: CGSize = .zero
-
   private var accent: Color {
     DockPalette.categoryDot(category)
   }
@@ -383,16 +382,6 @@ private struct CategoryToggleCard: View {
 
   var body: some View {
     HStack(spacing: 9) {
-      Image(systemName: "line.3.horizontal")
-        .font(.system(size: 10, weight: .semibold))
-        .foregroundStyle(.secondary)
-        .frame(width: 12, height: 22)
-        .contentShape(Rectangle())
-        .help(Text("tag_reorder_handle_help"))
-        .accessibilityLabel(Text("tag_reorder_handle_help"))
-        .onDrag {
-          TagReorderDrag.provider(group: .category, id: category.rawValue)
-        }
       ZStack {
         Circle()
           .fill(accent.opacity(0.16))
@@ -432,56 +421,21 @@ private struct CategoryToggleCard: View {
       RoundedRectangle(cornerRadius: 9, style: .continuous)
         .strokeBorder(accent.opacity(isOn ? 0.26 : 0.08), lineWidth: 1)
     )
-    .overlay(alignment: .leading) { insertionBar(.before) }
-    .overlay(alignment: .trailing) { insertionBar(.after) }
     .opacity(isOn ? 1 : 0.68)
     .animation(.easeInOut(duration: 0.16), value: isOn)
-    .animation(.easeInOut(duration: 0.1), value: insertionEdge)
-    .onGeometryChange(for: CGSize.self) { proxy in
-      proxy.size
-    } action: { size in
-      cardSize = size
-    }
-    .onDrop(
-      of: [TagReorderDrag.categoryType],
-      delegate: TagReorderDropDelegate(
-        group: .category,
-        targetID: category.rawValue,
-        axis: .horizontal,
-        size: cardSize,
-        insertionEdge: $insertionEdge
-      )
-    )
-  }
-
-  /// Insertion indicator on the left/right edge of the card.
-  private func insertionBar(_ edge: TagReorderEdge) -> some View {
-    RoundedRectangle(cornerRadius: 1.5)
-      .fill(accent)
-      .frame(width: 2.5, height: 26)
-      .offset(x: edge == .before ? -2 : 2)
-      .opacity(insertionEdge == edge ? 1 : 0)
-      .allowsHitTesting(false)
   }
 }
 
 // MARK: - Custom tag order row
 
-/// One custom tag row in Settings → Categories; drag anywhere on the row to
-/// reorder it in the shared `PinboardStore.boards` order.
+/// One custom tag row in Settings → Categories. Order is read-only here
+/// (T-1243): it mirrors the shared `PinboardStore.boards` order, which is
+/// reordered by dragging on the header tag bar.
 private struct PinboardOrderRow: View {
   let board: Pinboard
 
-  @State private var insertionEdge: TagReorderEdge?
-  @State private var rowSize: CGSize = .zero
-
   var body: some View {
     HStack(spacing: 10) {
-      Image(systemName: "line.3.horizontal")
-        .font(.system(size: 10.5, weight: .semibold))
-        .foregroundStyle(.secondary)
-        .frame(width: 14, height: 22)
-        .accessibilityHidden(true)
       Circle()
         .fill(DockPalette.color(board.color.hex))
         .frame(width: 9, height: 9)
@@ -505,39 +459,7 @@ private struct PinboardOrderRow: View {
       RoundedRectangle(cornerRadius: 9, style: .continuous)
         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
     )
-    .overlay(alignment: .top) { insertionBar(.before) }
-    .overlay(alignment: .bottom) { insertionBar(.after) }
-    .contentShape(Rectangle())
-    .help(Text("tag_reorder_handle_help"))
     .accessibilityLabel(Text(verbatim: board.name))
-    .onDrag {
-      TagReorderDrag.provider(group: .pinboard, id: board.id)
-    }
-    .onGeometryChange(for: CGSize.self) { proxy in
-      proxy.size
-    } action: { size in
-      rowSize = size
-    }
-    .onDrop(
-      of: [TagReorderDrag.pinboardType],
-      delegate: TagReorderDropDelegate(
-        group: .pinboard,
-        targetID: board.id,
-        axis: .vertical,
-        size: rowSize,
-        insertionEdge: $insertionEdge
-      )
-    )
-  }
-
-  /// Insertion indicator on the top/bottom edge of the row.
-  private func insertionBar(_ edge: TagReorderEdge) -> some View {
-    RoundedRectangle(cornerRadius: 1.5)
-      .fill(DockPalette.color(board.color.hex))
-      .frame(height: 2.5)
-      .offset(y: edge == .before ? -2 : 2)
-      .opacity(insertionEdge == edge ? 1 : 0)
-      .allowsHitTesting(false)
   }
 }
 

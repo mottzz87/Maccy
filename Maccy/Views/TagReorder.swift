@@ -19,7 +19,8 @@ enum TagReorderGroup: String {
   }
 }
 
-/// Drag payload for reordering tags in the header bar and in Settings.
+/// Drag payload for reordering tags in the clipboard header bar
+/// (the Settings page only mirrors the resulting order; T-1243).
 enum TagReorderDrag {
   static let categoryType = UTType(exportedAs: "org.p0deje.Maccy.tag-reorder.category")
   static let pinboardType = UTType(exportedAs: "org.p0deje.Maccy.tag-reorder.pinboard")
@@ -43,13 +44,6 @@ enum TagReorderEdge: Equatable {
   case after
 }
 
-/// Horizontal pills (header bar) decide before/after from the left/right half
-/// of the hovered target; vertical Settings rows use the top/bottom half.
-enum TagReorderAxis {
-  case horizontal
-  case vertical
-}
-
 /// Single entry point the drop delegates call on the main actor. Keeping this
 /// static avoids capturing non-Sendable closures in the item-provider
 /// completion handler.
@@ -65,16 +59,16 @@ enum TagReorderCoordinator {
   }
 }
 
-/// Drop target shared by header pills and Settings rows.
+/// Drop target shared by header pills.
 ///
 /// A tag drag of `group` reorders the dragged tag relative to `targetID` and
-/// drives the `insertionEdge` indicator. Custom tag pills also pass
-/// `acceptsCards: true`: a dragged history card (`HistoryCardDrag`) then tags
-/// the card instead of reordering (`isCardTargeted` highlights the pill).
+/// drives the `insertionEdge` indicator (left/right half of the pill decides
+/// before/after). Custom tag pills also pass `acceptsCards: true`: a dragged
+/// history card (`HistoryCardDrag`) then tags the card instead of reordering
+/// (`isCardTargeted` highlights the pill).
 struct TagReorderDropDelegate: DropDelegate {
   let group: TagReorderGroup
   let targetID: String
-  let axis: TagReorderAxis
   let size: CGSize
   @Binding var insertionEdge: TagReorderEdge?
   var isCardTargeted: Binding<Bool>?
@@ -83,7 +77,6 @@ struct TagReorderDropDelegate: DropDelegate {
   init(
     group: TagReorderGroup,
     targetID: String,
-    axis: TagReorderAxis,
     size: CGSize,
     insertionEdge: Binding<TagReorderEdge?>,
     isCardTargeted: Binding<Bool>? = nil,
@@ -91,7 +84,6 @@ struct TagReorderDropDelegate: DropDelegate {
   ) {
     self.group = group
     self.targetID = targetID
-    self.axis = axis
     self.size = size
     self._insertionEdge = insertionEdge
     self.isCardTargeted = isCardTargeted
@@ -189,13 +181,7 @@ struct TagReorderDropDelegate: DropDelegate {
       insertionEdge = nil
       return
     }
-    let isAfter: Bool
-    switch axis {
-    case .horizontal:
-      isAfter = size.width > 0 ? info.location.x > size.width / 2 : false
-    case .vertical:
-      isAfter = size.height > 0 ? info.location.y > size.height / 2 : true
-    }
+    let isAfter = size.width > 0 ? info.location.x > size.width / 2 : false
     let edge: TagReorderEdge = isAfter ? .after : .before
     if insertionEdge != edge {
       insertionEdge = edge

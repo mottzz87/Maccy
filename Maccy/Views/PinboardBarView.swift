@@ -32,10 +32,11 @@ struct PinboardEditorTarget: Identifiable {
 /// tag. Pills filter the strip, accept cards dragged from the strip, and show
 /// a right-click menu to edit (rename + color), delete (tag only) or pick one
 /// of eight colors. Clicking the active tag again clears the tag filter and
-/// returns to 「全部」. Tags can also be dragged to reorder (ISS-477 /
+/// returns to 「全部」. Tags can also be dragged here to reorder (ISS-477 /
 /// T-1239): the order lives in `PinboardStore.boards`, the single source of
-/// truth shared with Settings, is persisted and written back to the external
-/// config file; dragging a history card onto a tag still tags the card.
+/// truth shared with Settings (which mirrors it read-only, T-1243), is
+/// persisted and written back to the external config file; dragging a history
+/// card onto a tag still tags the card.
 struct PinboardBarView: View {
   @Environment(AppState.self) private var appState
   @Environment(\.colorScheme) private var colorScheme
@@ -240,7 +241,6 @@ private struct PinboardPillView: View {
       delegate: TagReorderDropDelegate(
         group: .pinboard,
         targetID: board.id,
-        axis: .horizontal,
         size: pillSize,
         insertionEdge: $insertionEdge,
         isCardTargeted: $isCardTargeted,

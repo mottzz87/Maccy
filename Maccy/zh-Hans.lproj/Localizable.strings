@@ -160,8 +160,7 @@
 "category_settings_rename_label" = "分类名称";
 "category_settings_rename_help" = "重命名这个默认分类，清空则恢复默认名称。";
 
-"tag_reorder_hint" = "拖动左侧手柄可调整顺序，主界面顶部标签栏与本列表共用同一顺序。";
-"tag_reorder_handle_help" = "拖动调整顺序";
+"tag_reorder_hint" = "顺序可在剪贴板主界面顶部栏拖动调整，这里同步展示同一顺序。";
 "pinboard_settings_title" = "自定义标签顺序";
 "pinboard_settings_empty" = "暂无自定义标签，可在主界面顶部标签栏点 + 新建。";
-"pinboard_settings_footnote" = "拖动标签即可调整顺序；主界面顶部标签栏同步同一顺序，并会持久化及写入外部配置文件。";
+"pinboard_settings_footnote" = "在剪贴板主界面顶部标签栏拖动标签即可调整顺序；这里同步展示，并会持久化及写入外部配置文件。";
