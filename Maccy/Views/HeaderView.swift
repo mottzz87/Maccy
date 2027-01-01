@@ -4,6 +4,7 @@ import SwiftUI
 struct HeaderView: View {
   @State private var appState = AppState.shared
   @State private var stripState = CardStripState.shared
+  @State private var pinboardStore = PinboardStore.shared
 
   @FocusState.Binding var searchFocused: Bool
   @Default(.maxDisplayedItems) private var maxDisplayedItems
@@ -22,11 +23,14 @@ struct HeaderView: View {
         errorBanner(error)
       }
 
-      // ISS-453 / T-1162 (owner's layout correction): a single row —
-      // [search] [tag pills … +] [scope] [actions]. The tags sit immediately
-      // to the right of the search field and the + button directly follows the
-      // last tag; there is no 「全部」 pill anywhere — clicking the selected
-      // tag again goes back to the whole clipboard.
+      // Single unified header row (owner's layout request):
+      // [search] → [default categories] │ [custom tags] [+] → [scope] [actions].
+      // Default categories always come first; a hairline divider separates
+      // them from custom tags only when at least one custom tag exists. The
+      // middle region scrolls horizontally (trackpad swipe or mouse wheel,
+      // driven by CardStripScrollWheelMonitor) so it never widens the panel.
+      // The old second category row is gone, giving its height back to the
+      // card strip.
       HStack(spacing: 10) {
         DockSearchField(
           searchFocused: $searchFocused,
@@ -34,18 +38,32 @@ struct HeaderView: View {
         )
         .frame(width: 260)
 
-        PinboardBarView()
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
+            CategoryBarView()
+
+            if !pinboardStore.boards.isEmpty {
+              Rectangle()
+                .fill(DockPalette.fgMuted(colorScheme).opacity(0.28))
+                .frame(width: 1, height: 16)
+                .padding(.horizontal, 2)
+                .accessibilityHidden(true)
+            }
+
+            PinboardBarView()
+          }
+          .padding(.vertical, 2)
+          .padding(.trailing, 4)
+        }
+        .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28, alignment: .leading)
+        .clipped()
+        .excludeFromWindowMovableByBackground()
 
         scopePill
 
         headerActions
       }
       .frame(height: 32)
-
-      // Built-in default category entry row (Images / Video / Bank Card /
-      // Secrets / Links / Pinned). Hidden categories disappear from this row
-      // only; the history itself is never deleted.
-      CategoryBarView()
     }
     .padding(.top, 10)
     .padding(.horizontal, 18)

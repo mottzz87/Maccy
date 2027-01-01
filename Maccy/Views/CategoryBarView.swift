@@ -1,31 +1,27 @@
 import SwiftUI
 
-/// Top category entry row: the built-in default categories ("剪贴板 / Clipboard"
-/// plus Images, Video, Bank Card, Secrets, Links, Pinned when enabled in
-/// Settings). Clicking a category filters the card strip; clicking the active
-/// category again returns to the whole clipboard. Categories cannot be deleted.
+/// Built-in default category pills (「全部」 plus Images, Video, Bank Card,
+/// Secrets, Links, Pinned when enabled in Settings). They live in the single
+/// header row together with the custom tag pills, always before the custom
+/// tags and separated from them by a hairline divider. Clicking a category
+/// filters the card strip; clicking the active category again returns to
+/// 「全部」. Categories are built-in and cannot be deleted.
 struct CategoryBarView: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = SmartCategoryStore.shared
   @State private var stripState = CardStripState.shared
 
   var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 6) {
-        ForEach(store.enabledCategories) { category in
-          CategoryPillView(
-            category: category,
-            isActive: stripState.pinboardID == nil && stripState.category == category,
-            colorScheme: colorScheme,
-            onSelect: { select(category) }
-          )
-        }
+    HStack(spacing: 6) {
+      ForEach(store.enabledCategories) { category in
+        CategoryPillView(
+          category: category,
+          isActive: stripState.pinboardID == nil && stripState.category == category,
+          colorScheme: colorScheme,
+          onSelect: { select(category) }
+        )
       }
-      .padding(.vertical, 2)
-      .padding(.trailing, 4)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .frame(height: 24)
     .excludeFromWindowMovableByBackground()
   }
 
@@ -51,19 +47,19 @@ private struct CategoryPillView: View {
 
   var body: some View {
     Button(action: onSelect) {
-      HStack(spacing: 5) {
+      HStack(spacing: 6) {
         Circle()
           .fill(dotColor)
-          .frame(width: 8, height: 8)
+          .frame(width: 9, height: 9)
         Text(LocalizedStringKey(category.titleKey))
-          .font(.system(size: 11.5, weight: .medium))
+          .font(.system(size: 12, weight: .medium))
           .foregroundStyle(
             isActive ? DockPalette.fgPrimary(colorScheme) : DockPalette.fgSecondary(colorScheme)
           )
           .lineLimit(1)
       }
-      .padding(.horizontal, 9)
-      .padding(.vertical, 3)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 4)
       .background(
         isActive
           ? DockPalette.pillActiveBackground(colorScheme)
@@ -72,11 +68,20 @@ private struct CategoryPillView: View {
       )
       .overlay {
         if isActive {
-          Capsule().strokeBorder(dotColor, lineWidth: 1.3)
+          Capsule().strokeBorder(dotColor, lineWidth: 1.4)
         }
       }
+      .scaleEffect(isActive ? 1.03 : 1)
+      .shadow(
+        color: isActive ? Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10) : .clear,
+        radius: 4,
+        y: 2
+      )
+      .animation(.spring(response: 0.24, dampingFraction: 0.84), value: isActive)
+      .contentShape(Capsule())
     }
     .buttonStyle(.plain)
+    .help(Text(LocalizedStringKey(category.titleKey)))
     .accessibilityAddTraits(isActive ? .isSelected : [])
     .accessibilityIdentifier("category-pill-\(category.rawValue)")
     .excludeFromWindowMovableByBackground()
