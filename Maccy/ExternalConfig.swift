@@ -19,7 +19,7 @@ import os
 final class ExternalConfig {
   static let shared = ExternalConfig()
 
-  private let logger = Logger(label: "org.p0deje.Maccy.externalConfig")
+  private let logger = Logger(subsystem: "org.p0deje.Maccy", category: "ExternalConfig")
 
   /// `~/Library/Application Support/Maccy/config.jsonc`
   nonisolated static var fileURL: URL {
