@@ -9,9 +9,10 @@ import SwiftUI
 ///
 /// The pill order is the persisted `SmartCategorySettings.categoryOrder`
 /// (ISS-477 / T-1239), the single source of truth shared with Settings; pills
-/// can be dragged to reorder (drop on the left/right half of another pill to
-/// land before/after it). Dragging a history card is not accepted here, so
-/// card-to-tag drops on the custom tag pills keep working.
+/// can be dragged here to reorder (drop on the left/right half of another pill
+/// to land before/after it), and Settings mirrors the order read-only
+/// (T-1243). Dragging a history card is not accepted here, so card-to-tag
+/// drops on the custom tag pills keep working.
 struct CategoryBarView: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = SmartCategoryStore.shared
@@ -113,7 +114,6 @@ private struct CategoryPillView: View {
       delegate: TagReorderDropDelegate(
         group: .category,
         targetID: category.rawValue,
-        axis: .horizontal,
         size: pillSize,
         insertionEdge: $insertionEdge
       )
