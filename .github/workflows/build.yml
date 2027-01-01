@@ -1,8 +1,15 @@
 name: Build Maccy
 
-# 自动打包：push 到 master、打 v* tag、或手动触发时，
-# 在 macOS runner 上构建 Release 版 Maccy.app（ad-hoc 签名，未公证），
-# 打成 zip 作为 artifact 上传；tag 触发时同时附到 GitHub Release。
+# 自动发版（ISS-478 / T-1241）：合并/推送到 master 后自动
+# 递增版本号 -> 构建 arm64 Release（ad-hoc 签名，未公证）-> 打 zip
+# -> EdDSA 签名 -> 发 GitHub Release -> 回写 appcast.xml 到 master，
+# 主人只在 App 内点在线更新，不再手动打包。
+# 版本：MARKETING_VERSION 取 pbxproj 的 major.minor，patch = run_number；
+# build (CFBundleVersion / sparkle:version) = 10000 + run_number，单调递增。
+# 签名私钥走 Actions secret SPARKLE_ED_PRIVATE_KEY（base64 32 字节种子，
+# 与 Info.plist 的 SUPublicEDKey 配对）；secret 缺失时只发 Release、
+# 不更新 appcast 并告警，避免推未签名更新给 Sparkle 校验失败。
+# appcast 回写提交带 [skip ci]，且 GITHUB_TOKEN 推送不触发 workflow，不会循环。
 on:
   push:
     branches: [master]
@@ -12,18 +19,39 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     # 只打 Apple Silicon (arm64) 包（主人 2026-12-30 定，T-1118）。
-    # arm64 runner 排队失败（macos-26 未分配即取消 run 52718079217，
-    # macos-15 亦排队未分配），改 Intel runner 交叉编译 arm64（T-1119）：
-    # xcodebuild ARCHS=arm64 ONLY_ACTIVE_ARCH=NO，产物经 lipo/file 校验为 arm64。
-    # 注：Xcode 26.6/Swift 6.3.3 全模块优化在 EarlyPerfInliner 崩溃（run 52707212334），
+    # arm64 runner 排队失败，改 Intel runner 交叉编译 arm64（T-1119）。
+    # 注：Xcode 26.6/Swift 6.3.3 全模块优化在 EarlyPerfInliner 崩溃，
     # 构建时关 WMO 绕过（见下方 SWIFT_WHOLE_MODULE_OPTIMIZATION=NO）
     runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Compute version
+        id: version
+        run: |
+          BASE="$(grep -m1 'MARKETING_VERSION' Maccy.xcodeproj/project.pbxproj | sed -E 's/.*= ([0-9]+\.[0-9]+)\..*/\1/')"
+          BUILD=$((10000 + GITHUB_RUN_NUMBER))
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VERSION="${BASE}.${GITHUB_RUN_NUMBER}"
+            TAG="v${VERSION}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION (build $BUILD), tag $TAG"
 
       # 项目要求 Swift 6.0 / macOS 14 部署目标，需要 Xcode 16+
       - name: Select latest stable Xcode
@@ -50,14 +78,17 @@ jobs:
             SWIFT_WHOLE_MODULE_OPTIMIZATION=NO \
             SWIFT_COMPILATION_MODE=incremental \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}" \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Verify arm64 only
+      - name: Verify arm64 only and update metadata
         run: |
-          BIN="build/Build/Products/Release/Maccy.app/Contents/MacOS/Maccy"
+          APP="build/Build/Products/Release/Maccy.app"
+          BIN="$APP/Contents/MacOS/Maccy"
           ARCHS_OUT="$(lipo -archs "$BIN")"
           echo "lipo -archs: $ARCHS_OUT"
           file "$BIN"
@@ -65,7 +96,17 @@ jobs:
             echo "::error::expected arm64 only, got: $ARCHS_OUT"
             exit 1
           fi
-          echo "arm64 only verified"
+          PLIST="$APP/Contents/Info.plist"
+          SHORT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          BUNDLE_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+          FEED="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$PLIST")"
+          PUBKEY="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$PLIST")"
+          echo "short=$SHORT build=$BUNDLE_VER feed=$FEED pubkey=$PUBKEY"
+          [[ "$SHORT" == "${{ steps.version.outputs.version }}" ]] || { echo "::error::short version mismatch"; exit 1; }
+          [[ "$BUNDLE_VER" == "${{ steps.version.outputs.build }}" ]] || { echo "::error::build version mismatch"; exit 1; }
+          [[ "$FEED" == "https://raw.githubusercontent.com/mottzz87/Maccy/master/appcast.xml" ]] || { echo "::error::SUFeedURL mismatch"; exit 1; }
+          [[ -n "$PUBKEY" ]] || { echo "::error::SUPublicEDKey missing"; exit 1; }
+          echo "PUBKEY=$PUBKEY" >> "$GITHUB_ENV"
 
       - name: Ad-hoc sign app
         run: |
@@ -77,27 +118,80 @@ jobs:
       - name: Package zip
         id: package
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF_NAME}"
-          else
-            VERSION="${GITHUB_SHA::7}"
-          fi
-          ZIP="Maccy-${VERSION}.zip"
+          ZIP="Maccy-${{ steps.version.outputs.version }}.zip"
           ditto -c -k --keepParent "build/Build/Products/Release/Maccy.app" "$ZIP"
           ls -lh "$ZIP"
           echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Maccy-macOS-arm64-${{ steps.package.outputs.version }}
+          name: Maccy-macOS-arm64-${{ steps.version.outputs.version }}
           path: ${{ steps.package.outputs.zip }}
           if-no-files-found: error
 
-      - name: Attach zip to GitHub Release (tag only)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ steps.package.outputs.zip }}
-          generate_release_notes: true
+      # 以下发版步骤只在 master 推送 / tag 时跑；手动触发在功能分支只出 artifact。
+      - name: Sign update archive (EdDSA)
+        id: sign
+        if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_ED_PRIVATE_KEY" ]]; then
+            echo "::warning::SPARKLE_ED_PRIVATE_KEY secret missing; publishing Release only, appcast NOT updated (unsigned update would fail Sparkle validation)"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SIG="$(swift scripts/sparkle_sign.swift "${{ steps.package.outputs.zip }}" "$PUBKEY")"
+          echo "signature=$SIG" >> "$GITHUB_OUTPUT"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "EdDSA signature generated"
+
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          ZIP="${{ steps.package.outputs.zip }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" \
+              --title "Maccy ${{ steps.version.outputs.version }}" \
+              --generate-notes \
+              --target "$GITHUB_SHA"
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+
+      - name: Update appcast.xml on master
+        if: (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) && steps.sign.outputs.signed == 'true'
+        run: |
+          ZIP="${{ steps.package.outputs.zip }}"
+          URL="https://github.com/mottzz87/Maccy/releases/download/${{ steps.version.outputs.tag }}/${ZIP}"
+          python3 scripts/generate_appcast.py \
+            --version "${{ steps.version.outputs.version }}" \
+            --build "${{ steps.version.outputs.build }}" \
+            --zip "$ZIP" \
+            --url "$URL" \
+            --signature "${{ steps.sign.outputs.signature }}" \
+            --out appcast.xml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin master
+          git checkout -B master origin/master
+          # 在最新 master 上重新生成，避免覆盖期间合并的改动
+          python3 scripts/generate_appcast.py \
+            --version "${{ steps.version.outputs.version }}" \
+            --build "${{ steps.version.outputs.build }}" \
+            --zip "$ZIP" \
+            --url "$URL" \
+            --signature "${{ steps.sign.outputs.signature }}" \
+            --out appcast.xml
+          git add appcast.xml
+          if git diff --cached --quiet; then
+            echo "appcast unchanged"
+          else
+            git commit -m "chore: appcast ${{ steps.version.outputs.version }} (build ${{ steps.version.outputs.build }}) [skip ci]"
+            git push origin master
+          fi

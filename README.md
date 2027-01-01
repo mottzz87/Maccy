@@ -167,14 +167,16 @@ This fork keeps that lightweight, keyboard-first core and adds its own changes
 
 ## 自动打包下载（本 fork）
 
-本 fork 配有 GitHub Actions 自动打包（`.github/workflows/build.yml`）：push 到 `master`、打 `v*` tag 或手动触发时，都会在 macOS runner 上构建 Release 版 `Maccy.app` 并打成 zip。
+本 fork 配有 GitHub Actions 自动发版（`.github/workflows/build.yml`，ISS-478）：合并/推送到 `master` 后自动递增版本号（patch = run_number，build = 10000 + run_number）、构建 arm64 Release 版 `Maccy.app`、打 zip、EdDSA 签名、发 GitHub Release 并回写 `appcast.xml`。已安装的 App 通过 Sparkle 在线更新（设置里也可手动检查），不需要再手动下载打包。
 
-下载方法：
+首次安装下载方法：
 
-- **Actions artifact**：打开仓库的 Actions 页，点开最近一次成功的 “Build Maccy” 运行，在页面底部 Artifacts 区下载 `Maccy-macOS-<版本号>`，解压得到 `Maccy-<版本号>.zip`，再解压即得 `Maccy.app`。
-- **Release**（打了 `v*` tag 时）：在仓库 Releases 页下载对应版本的 `Maccy-<tag>.zip`，解压即得 `Maccy.app`。
+- **Release**：在仓库 Releases 页下载最新版 `Maccy-<版本号>.zip`，解压即得 `Maccy.app`。
+- **Actions artifact**：打开仓库的 Actions 页，点开最近一次成功的 “Build Maccy” 运行，在页面底部 Artifacts 区下载。
 
-把 `Maccy.app` 拖到「应用程序」文件夹即可使用。要求 macOS 14 或更高版本（通用二进制，Apple Silicon 与 Intel 均可）。
+把 `Maccy.app` 拖到「应用程序」文件夹即可使用。要求 macOS 14 或更高版本（仅 Apple Silicon / arm64）。
+
+在线更新签名：更新包用 EdDSA（Ed25519）签名，公钥在 `Maccy/Info.plist` 的 `SUPublicEDKey`，私钥只存 GitHub Actions secret `SPARKLE_ED_PRIVATE_KEY`（base64 32 字节种子），不得入仓。secret 缺失时 workflow 只发 Release、不更新 appcast 并告警。
 
 首次打开绕过 Gatekeeper：本构建为 **ad-hoc 签名、未经 Apple 公证**，首次打开会被 Gatekeeper 拦截，二选一处理：
 
