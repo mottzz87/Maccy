@@ -69,6 +69,18 @@ struct HistoryItemView: View {
       appState.history.delete(item)
     }
     .contextMenu {
+      Button {
+        appState.history.togglePin(item)
+      } label: {
+        Label(
+          LocalizedStringKey(item.isPinned ? "history_item_unpin_action" : "history_item_pin_action"),
+          systemImage: item.isPinned ? "pin.slash" : "pin"
+        )
+      }
+      .accessibilityIdentifier("history-item-pin-toggle")
+
+      Divider()
+
       Button(role: .destructive) {
         appState.history.delete(item)
       } label: {

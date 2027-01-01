@@ -485,15 +485,6 @@ class Clipboard {
       AppState.shared.history.interruptPasteStack()
     }
 
-    if Defaults[.ignoreEvents] {
-      if Defaults[.ignoreOnlyNextEvent] {
-        Defaults[.ignoreEvents] = false
-        Defaults[.ignoreOnlyNextEvent] = false
-      }
-
-      return
-    }
-
     // Reading types on NSPasteboard gives all the available
     // types - even the ones that are not present on the NSPasteboardItem.
     // See https://github.com/p0deje/Maccy/issues/241.

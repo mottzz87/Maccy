@@ -402,17 +402,22 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
     .map(\.rawValue)
 
   var enabledCategories: [String]
+  /// Owner-renamed built-in category titles, keyed by `CardCategory.rawValue`.
+  /// Missing/empty entries fall back to the localized default title.
+  var customNames: [String: String]
   var secretMinLength: Int
   var secretMinEntropy: Double
   var rules: [ClassificationRule]
 
   init(
     enabledCategories: [String] = SmartCategorySettings.defaultEnabledCategories,
+    customNames: [String: String] = [:],
     secretMinLength: Int = SmartCategorySettings.defaultSecretMinLength,
     secretMinEntropy: Double = SmartCategorySettings.defaultSecretMinEntropy,
     rules: [ClassificationRule] = []
   ) {
     self.enabledCategories = enabledCategories
+    self.customNames = customNames
     self.secretMinLength = secretMinLength
     self.secretMinEntropy = secretMinEntropy
     self.rules = rules
@@ -420,6 +425,7 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
 
   private enum CodingKeys: String, CodingKey {
     case enabledCategories
+    case customNames
     case secretMinLength
     case secretMinEntropy
     case rules
@@ -429,6 +435,7 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
     let container = try decoder.container(keyedBy: CodingKeys.self)
     enabledCategories = try container.decodeIfPresent([String].self, forKey: .enabledCategories)
       ?? Self.defaultEnabledCategories
+    customNames = try container.decodeIfPresent([String: String].self, forKey: .customNames) ?? [:]
     secretMinLength = try container.decodeIfPresent(Int.self, forKey: .secretMinLength)
       ?? Self.defaultSecretMinLength
     secretMinEntropy = try container.decodeIfPresent(Double.self, forKey: .secretMinEntropy)
@@ -441,9 +448,34 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
   func normalized() -> SmartCategorySettings {
     var copy = self
     copy.enabledCategories = Self.orderedCategories(enabledCategories)
+    copy.customNames = Self.normalizedNames(customNames)
     copy.secretMinLength = min(max(copy.secretMinLength, 8), 128)
     copy.secretMinEntropy = min(max(copy.secretMinEntropy, 0), 8)
     return copy
+  }
+
+  /// Trims renamed titles, drops blanks and unknown category keys, and
+  /// caps length so a rename can never blow up the header pill.
+  static func normalizedNames(_ names: [String: String]) -> [String: String] {
+    var result: [String: String] = [:]
+    for category in CardCategory.allCases {
+      guard let raw = names[category.rawValue] else { continue }
+      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        result[category.rawValue] = String(trimmed.prefix(24))
+      }
+    }
+    return result
+  }
+
+  /// Display title for a built-in category: the owner's rename when set,
+  /// otherwise the localized default.
+  func displayTitle(for category: CardCategory) -> String {
+    if let custom = customNames[category.rawValue],
+       !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return custom
+    }
+    return category.localizedTitle
   }
 
   private static func orderedCategories(_ rawValues: [String]) -> [String] {
@@ -537,6 +569,22 @@ final class SmartCategoryStore {
     persist()
   }
 
+  /// Renamed title for a built-in category (owner rename or localized default).
+  func displayTitle(for category: CardCategory) -> String {
+    settings.displayTitle(for: category)
+  }
+
+  /// Renames a built-in category; an empty/blank name restores the default.
+  func setCategoryName(_ category: CardCategory, _ name: String) {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty {
+      settings.customNames.removeValue(forKey: category.rawValue)
+    } else {
+      settings.customNames[category.rawValue] = String(trimmed.prefix(24))
+    }
+    persist()
+  }
+
   func setSecretMinLength(_ value: Int) {
     settings.secretMinLength = min(max(value, 8), 128)
     persist()
@@ -551,6 +599,7 @@ final class SmartCategoryStore {
   /// custom rules are left untouched.
   func resetDefaultCategorySettings() {
     settings.enabledCategories = SmartCategorySettings.defaultEnabledCategories
+    settings.customNames = [:]
     settings.secretMinLength = SmartCategorySettings.defaultSecretMinLength
     settings.secretMinEntropy = SmartCategorySettings.defaultSecretMinEntropy
     persist()

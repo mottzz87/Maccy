@@ -1,4 +1,3 @@
-import Defaults
 import SwiftUI
 
 struct HeaderView: View {
@@ -7,15 +6,8 @@ struct HeaderView: View {
   @State private var pinboardStore = PinboardStore.shared
 
   @FocusState.Binding var searchFocused: Bool
-  @Default(.maxDisplayedItems) private var maxDisplayedItems
 
   @Environment(\.colorScheme) private var colorScheme
-
-  private static let numberFormatter: NumberFormatter = {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .decimal
-    return formatter
-  }()
 
   var body: some View {
     VStack(spacing: 6) {
@@ -59,7 +51,9 @@ struct HeaderView: View {
         .clipped()
         .excludeFromWindowMovableByBackground()
 
-        scopePill
+        if !appState.history.searchQuery.isEmpty {
+          scopePill
+        }
 
         headerActions
       }
@@ -75,29 +69,15 @@ struct HeaderView: View {
     .readHeight(appState, into: \.popup.headerHeight)
   }
 
+  /// Search-match count only. The idle "Recent N / N" counter pill was
+  /// removed at the owner's request (T-1226); nothing renders when not
+  /// searching, giving the category/tag strip the full header width.
   private var scopePill: some View {
-    let searchActive = !appState.history.searchQuery.isEmpty
-    let text: String
-    if searchActive {
-      text = String(
-        format: NSLocalizedString("card_scope_matches_format", comment: ""),
-        stripState.visibleCount
-      )
-    } else {
-      let recent = appState.history.unpinnedItems.count
-      let total = appState.history.itemsWithoutRenderLimit.count
-      // Reading the preference here makes the pill refresh when the display
-      // limit changes in Settings.
-      _ = maxDisplayedItems
-      let recentText = Self.numberFormatter.string(from: NSNumber(value: recent)) ?? "\(recent)"
-      let totalText = Self.numberFormatter.string(from: NSNumber(value: total)) ?? "\(total)"
-      text = String(
-        format: NSLocalizedString("card_scope_recent_format", comment: ""),
-        recentText,
-        totalText
-      )
-    }
-    let highlighted = searchActive
+    let text = String(
+      format: NSLocalizedString("card_scope_matches_format", comment: ""),
+      stripState.visibleCount
+    )
+    let highlighted = true
     return Text(verbatim: text)
       .font(.system(size: 11, weight: .medium))
       .monospacedDigit()
