@@ -24,7 +24,6 @@ extension SharedStateTests {
     let unknownType = NSPasteboard.PasteboardType(rawValue: "com.apple.AnnotationKit.AnnotationItem")
 
     let savedEnabledTypes = Defaults[.enabledPasteboardTypes]
-    let savedIgnoreEvents = Defaults[.ignoreEvents]
     let savedIgnoreAllAppsExceptListed = Defaults[.ignoreAllAppsExceptListed]
     let savedIgnoredApps = Defaults[.ignoredApps]
     let savedIgnoredPasteboardTypes = Defaults[.ignoredPasteboardTypes]
@@ -32,14 +31,11 @@ extension SharedStateTests {
     init() throws {
       image = try #require(NSImage(named: "NSInfo"))
       Defaults[.ignoreAllAppsExceptListed] = false
-      Defaults[.ignoreEvents] = false
       clipboard.clearHooks()
     }
 
     deinit {
       Defaults[.enabledPasteboardTypes] = savedEnabledTypes
-      Defaults[.ignoreEvents] = savedIgnoreEvents
-      Defaults[.ignoreOnlyNextEvent] = false
       Defaults[.ignoreAllAppsExceptListed] = savedIgnoreAllAppsExceptListed
       Defaults[.ignoredApps] = savedIgnoredApps
       Defaults[.ignoredPasteboardTypes] = savedIgnoredPasteboardTypes
@@ -92,32 +88,6 @@ extension SharedStateTests {
         pasteboard.setString("foo", forType: .html)
       })
       #expect(copies.count == 1)
-    }
-
-    @Test("Ignore events is enabled")
-    func ignoreEventsIsEnabled() async throws {
-      Defaults[.ignoreEvents] = true
-
-      let copies = try await waitForCopies(expectingCopy: false, after: {
-        pasteboard.declareTypes([.string], owner: nil)
-        pasteboard.setString("foo", forType: .string)
-      })
-      #expect(copies.isEmpty)
-    }
-
-    @Test("Ignore only next event is enabled")
-    func ignoreOnlyNextEventIsEnabled() async throws {
-      Defaults[.ignoreEvents] = true
-      Defaults[.ignoreOnlyNextEvent] = true
-
-      let copies = try await waitForCopies(expectingCopy: false, after: {
-        pasteboard.declareTypes([.string], owner: nil)
-        pasteboard.setString("foo", forType: .string)
-      })
-      #expect(copies.isEmpty)
-
-      #expect(!Defaults[.ignoreEvents])
-      #expect(!Defaults[.ignoreOnlyNextEvent])
     }
 
     @Test("Ignore application")

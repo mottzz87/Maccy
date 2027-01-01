@@ -1023,7 +1023,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
         let pinned = allPinnedItems.count
         return HistoryClearScope(
           scope: scope,
-          scopeName: category.localizedTitle,
+          scopeName: store.displayTitle(for: category),
           count: 0,
           pinnedPreserved: pinned,
           includesPinned: false
@@ -1040,7 +1040,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       }
       return HistoryClearScope(
         scope: scope,
-        scopeName: category.localizedTitle,
+        scopeName: store.displayTitle(for: category),
         count: count,
         pinnedPreserved: pinnedPreserved,
         includesPinned: false

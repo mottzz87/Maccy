@@ -62,8 +62,6 @@
 "card_hint_esc" = "Esc Close";
 "card_first_copy_format" = "First %@";
 "card_last_copy_format" = "Last %@";
-"menu_pause_monitoring" = "Pause Monitoring";
-"menu_resume_monitoring" = "Resume Monitoring";
 
 /* ISS-440 / T-1144: alert shown when a paste is blocked because Accessibility permission is missing */
 "auto_paste_blocked_title" = "Maccy cannot auto-paste yet: Accessibility permission is missing";
@@ -109,7 +107,7 @@
 "category_settings_title" = "Categories";
 "category_settings_page_subtitle" = "Built-in default categories cannot be deleted. Custom rules automatically file items into a category or tag.";
 "category_settings_builtin_title" = "Default Categories";
-"category_settings_builtin_footnote" = "Built-in categories cannot be deleted. Turning one off only hides its pill in the header bar; history is never deleted.";
+"category_settings_builtin_footnote" = "Built-in categories can be renamed (clear the name to restore the default) but cannot be deleted. Turning one off only hides its pill in the header bar; history is never deleted.";
 "category_settings_secret_title" = "Secret / Password Detection";
 "category_settings_secret_min_length_label" = "Minimum random string length";
 "category_settings_secret_min_entropy_label" = "Minimum Shannon entropy";
@@ -152,3 +150,5 @@
 "category_rule_target_pinboard" = "Custom Tag";
 
 "header_more_actions" = "More actions";
+"category_settings_rename_label" = "Category name";
+"category_settings_rename_help" = "Rename this default category. Clear the field to restore the default name.";

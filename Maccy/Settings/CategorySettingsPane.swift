@@ -12,8 +12,10 @@ struct CategorySettingsPane: View {
   @State private var editingRule: RuleEditorTarget?
   @State private var applyResult: String?
 
+  /// All built-in categories including 「全部」: every default category can
+  /// be renamed here (T-1226); only non-`.all` ones can be hidden.
   private var builtInCategories: [CardCategory] {
-    CardCategory.allCases.filter { $0 != .all }
+    CardCategory.allCases
   }
 
   var body: some View {
@@ -89,7 +91,12 @@ struct CategorySettingsPane: View {
               isOn: Binding(
                 get: { store.isCategoryEnabled(category) },
                 set: { store.setCategoryEnabled(category, $0) }
-              )
+              ),
+              name: Binding(
+                get: { store.settings.customNames[category.rawValue] ?? "" },
+                set: { store.setCategoryName(category, $0) }
+              ),
+              defaultName: category.localizedTitle
             )
           }
         }
@@ -299,6 +306,9 @@ private struct SettingsCardModifier: ViewModifier {
 private struct CategoryToggleCard: View {
   let category: CardCategory
   @Binding var isOn: Bool
+  /// Owner rename for this default category; empty = localized default.
+  @Binding var name: String
+  let defaultName: String
 
   private var accent: Color {
     DockPalette.categoryDot(category)
@@ -338,15 +348,21 @@ private struct CategoryToggleCard: View {
         .fill(accent)
         .frame(width: 8, height: 8)
         .accessibilityHidden(true)
-      Text(LocalizedStringKey(category.titleKey))
+      TextField(defaultName, text: $name)
+        .textFieldStyle(.plain)
         .font(.system(size: 12.5, weight: .medium))
         .lineLimit(1)
+        .frame(maxWidth: 130, alignment: .leading)
+        .help(Text("category_settings_rename_help"))
+        .accessibilityLabel(Text("category_settings_rename_label"))
       Spacer(minLength: 6)
-      Toggle("", isOn: $isOn)
-        .labelsHidden()
-        .toggleStyle(.switch)
-        .controlSize(.small)
-        .accessibilityLabel(Text(LocalizedStringKey(category.titleKey)))
+      if category != .all {
+        Toggle("", isOn: $isOn)
+          .labelsHidden()
+          .toggleStyle(.switch)
+          .controlSize(.small)
+          .accessibilityLabel(Text(verbatim: defaultName))
+      }
     }
     .padding(.horizontal, 11)
     .padding(.vertical, 8)

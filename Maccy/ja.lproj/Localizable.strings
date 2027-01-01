@@ -37,3 +37,5 @@
 "pinboard_empty_title" = "このタグにカードはまだありません";
 
 "header_more_actions" = "その他の操作";
+"category_settings_rename_label" = "カテゴリ名";
+"category_settings_rename_help" = "この既定カテゴリの名前を変更します。空にすると既定名に戻ります。";

@@ -33,7 +33,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private var isStatusItemDisabled: Bool {
-    Defaults[.ignoreEvents] || Defaults[.enabledPasteboardTypes].isEmpty
+    Defaults[.enabledPasteboardTypes].isEmpty
   }
 
   private var statusItemVisibilityObserver: NSKeyValueObservation?
@@ -93,13 +93,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     updateStatusItemAccessibilityLabel()
-
-    Task {
-      for await _ in Defaults.updates(.ignoreEvents) {
-        statusItem.button?.appearsDisabled = isStatusItemDisabled
-        updateStatusItemAccessibilityLabel()
-      }
-    }
 
     Task {
       for await _ in Defaults.updates(.enabledPasteboardTypes) {
@@ -192,6 +185,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
 
+    // T-1226: pause monitoring was removed entirely. Clear any persisted
+    // pause state from older builds so monitoring always runs.
+    ensureMigration(key: "2027-01-01-remove-pause-monitoring") {
+      UserDefaults.standard.removeObject(forKey: "ignoreEvents")
+      UserDefaults.standard.removeObject(forKey: "ignoreOnlyNextEvent")
+    }
+
     // The following defaults are not used in Maccy 2.x
     // and should be removed in 3.x.
     // - LaunchAtLogin__hasMigrated
@@ -214,16 +214,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
 
-    if modifierFlags.contains(.option) {
-      Defaults[.ignoreEvents].toggle()
-
-      if modifierFlags.contains(.shift) {
-        Defaults[.ignoreOnlyNextEvent] = Defaults[.ignoreEvents]
-      }
-
-      return
-    }
-
     panel.toggle(height: AppState.shared.popup.height, at: .statusItem)
   }
 
@@ -236,13 +226,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   private func showStatusItemMenu() {
     let menu = NSMenu()
     menu.autoenablesItems = false
-
-    let paused = Defaults[.ignoreEvents]
-    let monitoringTitle = paused
-      ? NSLocalizedString("menu_resume_monitoring", comment: "")
-      : NSLocalizedString("menu_pause_monitoring", comment: "")
-    addMenuItem(to: menu, title: monitoringTitle, action: #selector(menuToggleMonitoring))
-    menu.addItem(.separator())
 
     addMenuItem(to: menu, title: NSLocalizedString("preferences", comment: ""), action: #selector(menuPreferences))
     addMenuItem(to: menu, title: NSLocalizedString("about", comment: ""), action: #selector(menuAbout))
@@ -281,11 +264,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   @objc
   private func menuQuit() {
     footerItem(named: "quit")?.action()
-  }
-
-  @objc
-  private func menuToggleMonitoring() {
-    Defaults[.ignoreEvents].toggle()
   }
 
   private func synchronizeMenuIconText() {

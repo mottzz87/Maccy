@@ -713,6 +713,19 @@ struct HistoryCardView: View {
   private var cardContextMenu: some View {
     let fingerprint = cardFingerprint
     let anchor = cardAnchor
+    // Single-item pin/unpin, icon only label (T-1226).
+    Button {
+      appState.history.togglePin(item)
+    } label: {
+      Label(
+        LocalizedStringKey(item.isPinned ? "history_item_unpin_action" : "history_item_pin_action"),
+        systemImage: item.isPinned ? "pin.slash" : "pin"
+      )
+    }
+    .accessibilityIdentifier("history-item-pin-toggle")
+
+    Divider()
+
     Menu {
       if pinboardStore.boards.isEmpty {
         Button(LocalizedStringKey("pinboard_no_boards")) {}
@@ -915,19 +928,8 @@ struct HistoryCardView: View {
             .lineLimit(1)
             .truncationMode(.tail)
           Spacer(minLength: 4)
-          if isHovering {
-            Button {
-              showTagPopover = true
-            } label: {
-              Image(systemName: "tag")
-                .font(.system(size: 10, weight: .semibold))
-                .frame(width: 20, height: 20)
-                .background(Color.white.opacity(0.22), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help(Text(LocalizedStringKey("pinboard_tag_action")))
-            .accessibilityLabel(Text(LocalizedStringKey("pinboard_tag_action")))
-          }
+          // No tag icon on the card (T-1226): tagging lives in the
+          // right-click menu (and ⌘T), keeping the card header quiet.
           Text(verbatim: lastCopyText)
             .font(.system(size: 10.5, weight: .medium))
             .monospacedDigit()

@@ -16,6 +16,7 @@ struct CategoryBarView: View {
       ForEach(store.enabledCategories) { category in
         CategoryPillView(
           category: category,
+          title: store.displayTitle(for: category),
           isActive: stripState.pinboardID == nil && stripState.category == category,
           colorScheme: colorScheme,
           onSelect: { select(category) }
@@ -37,6 +38,7 @@ struct CategoryBarView: View {
 
 private struct CategoryPillView: View {
   let category: CardCategory
+  let title: String
   let isActive: Bool
   let colorScheme: ColorScheme
   let onSelect: () -> Void
@@ -51,7 +53,7 @@ private struct CategoryPillView: View {
         Circle()
           .fill(dotColor)
           .frame(width: 9, height: 9)
-        Text(LocalizedStringKey(category.titleKey))
+        Text(verbatim: title)
           .font(.system(size: 12, weight: .medium))
           .foregroundStyle(
             isActive ? DockPalette.fgPrimary(colorScheme) : DockPalette.fgSecondary(colorScheme)
@@ -81,7 +83,7 @@ private struct CategoryPillView: View {
       .contentShape(Capsule())
     }
     .buttonStyle(.plain)
-    .help(Text(LocalizedStringKey(category.titleKey)))
+    .help(Text(verbatim: title))
     .accessibilityAddTraits(isActive ? .isSelected : [])
     .accessibilityIdentifier("category-pill-\(category.rawValue)")
     .excludeFromWindowMovableByBackground()

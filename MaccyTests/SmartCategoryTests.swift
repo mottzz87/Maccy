@@ -247,6 +247,28 @@ struct SmartCategoryTests {
     #expect(clamped.secretMinLength == 8)
     #expect(clamped.secretMinEntropy == 8)
     #expect(clamped.enabledCategories == [CardCategory.video.rawValue, CardCategory.secrets.rawValue])
+    #expect(decoded.customNames.isEmpty)
+  }
+
+  @Test("Default categories can be renamed; blank/unknown names normalize away (T-1226)")
+  func categoryRename() {
+    let settings = SmartCategorySettings(customNames: [
+      CardCategory.all.rawValue: "  全部记录  ",
+      CardCategory.images.rawValue: "   ",
+      "not-a-category": "ghost"
+    ]).normalized()
+    #expect(settings.displayTitle(for: .all) == "全部记录")
+    #expect(settings.displayTitle(for: .images) == CardCategory.images.localizedTitle)
+    #expect(settings.customNames["not-a-category"] == nil)
+
+    let store = SmartCategoryStore(settings: SmartCategorySettings())
+    store.setCategoryName(.links, "常用链接")
+    #expect(store.displayTitle(for: .links) == "常用链接")
+    store.setCategoryName(.links, "  ")
+    #expect(store.displayTitle(for: .links) == CardCategory.links.localizedTitle)
+    store.setCategoryName(.pinned, "置顶区")
+    store.resetDefaultCategorySettings()
+    #expect(store.settings.customNames.isEmpty)
   }
 }
 
