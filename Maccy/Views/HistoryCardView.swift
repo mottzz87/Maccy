@@ -432,14 +432,25 @@ final class CardStripState {
   /// first 24 cards whenever the window key changes (query, category,
   /// display limit or a reload of the history).
   func updateVisible(items: [HistoryItemDecorator], windowKey: String) {
-    visibleItems = items
-    visibleCount = items.count
+    // @Observable writes re-render every observer (header pill, strip), so
+    // only publish state that actually changed (ISS-474 / T-1234).
+    if visibleCount != items.count {
+      visibleCount = items.count
+    }
+    if visibleItems.count != items.count ||
+        !visibleItems.elementsEqual(items, by: { $0.id == $1.id }) {
+      visibleItems = items
+    }
     let initial = min(Self.initialRenderCount, items.count)
+    let newRendered: Int
     if windowKey != self.windowKey {
       self.windowKey = windowKey
-      renderedCount = initial
+      newRendered = initial
     } else {
-      renderedCount = min(max(renderedCount, initial), items.count)
+      newRendered = min(max(renderedCount, initial), items.count)
+    }
+    if renderedCount != newRendered {
+      renderedCount = newRendered
     }
   }
 

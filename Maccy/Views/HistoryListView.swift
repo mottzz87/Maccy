@@ -78,6 +78,9 @@ struct HistoryListView: View {
                   .id(item.id)
                   .onAppear {
                     stripState.loadMoreIfNeeded(currentIndex: index, total: items.count)
+                    // Pull the next search-result page when scrolling close
+                    // to the end of the materialized matches (ISS-474).
+                    appState.history.ensureSearchResultsMaterialized(through: index)
                   }
               }
             }
@@ -140,6 +143,9 @@ struct HistoryListView: View {
           if let newLead,
              let index = items.firstIndex(where: { $0.id == newLead }) {
             stripState.ensureRendered(through: index)
+            appState.history.ensureSearchResultsMaterialized(
+              through: index + CardStripState.renderBatchSize
+            )
           }
           guard stripState.category != .all else { return }
           clampSelection(to: stripState.visibleItems)

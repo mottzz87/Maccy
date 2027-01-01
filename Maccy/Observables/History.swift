@@ -1,6 +1,7 @@
 // swiftlint:disable file_length
 import AppKit.NSRunningApplication
 import Defaults
+import Dispatch
 import Foundation
 import Logging
 import Observation
@@ -14,6 +15,23 @@ import os
 /// or Console.app → filter category `Startup`.
 enum StartupLog {
   static let logger = os.Logger(subsystem: "org.p0deje.Maccy", category: "Startup")
+}
+
+/// Search performance diagnostics (ISS-474 / T-1234). One line per applied
+/// query with the per-stage breakdown. Inspect with:
+/// `log stream --predicate 'subsystem == "org.p0deje.Maccy" AND category == "SearchPerf"'`
+/// or Console.app → filter category `SearchPerf`.
+enum SearchPerfLog {
+  static let logger = os.Logger(subsystem: "org.p0deje.Maccy", category: "SearchPerf")
+}
+
+/// Cached result for one query prefix (ISS-474 / T-1234), used when the user
+/// backspaces to a previously typed prefix or re-types a cached query.
+nonisolated struct SearchPrefixEntry: Sendable {
+  let mode: Search.Mode
+  let matches: [Search.TitleMatch]
+  let fullHits: [Int]
+  let hitCount: Int
 }
 
 /// Value-type snapshot of one stored `HistoryItem`, used by the full-history
@@ -116,6 +134,18 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// was the search-render jank on a 50k library. 300 is >12 render batches
   /// of scrolling/keyboard navigation; narrowing the query reaches the rest.
   static let maxSearchResultDecorators = 300
+  /// Debounce window for search input (ISS-474 / T-1234): long enough that
+  /// fast key repeats coalesce into one background match instead of queueing
+  /// one scan per keystroke, short enough that stopping typing shows results
+  /// immediately (70 ms, combined with background matching).
+  static let searchDebounceMilliseconds = 70
+  /// Search hits materialized per page (ISS-474 / T-1234). Only the first
+  /// page crosses to the main thread when a query changes; further pages are
+  /// materialized on demand when scrolling or keyboard navigation approaches
+  /// the end of the loaded results.
+  static let searchPageSize = 100
+  /// Number of query-prefix results kept for backspace / re-typed prefixes.
+  static let searchPrefixCacheLimit = 8
   /// Rows per page while the full-history index is built.
   static let indexPageSize = 1_000
   /// Items per delete transaction while trimming / pruning.
@@ -179,19 +209,14 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   var searchQuery: String = "" {
     didSet(previousSearchQuery) {
       guard searchQuery != previousSearchQuery else { return }
-      throttler.throttle { [self] in
-        updateSearchResults()
-
-        if searchQuery.isEmpty {
-          AppState.shared.navigator.select(item: firstUnpinnedItem)
-        } else {
-          AppState.shared.navigator.highlightFirst()
-        }
-
-        AppState.shared.popup.needsResize = true
-      }
+      scheduleSearch()
     }
   }
+
+  /// Number of matches reported in the header pill while a search is active
+  /// (true hit count for exact/mixed, capped at the materialization limit for
+  /// regexp/fuzzy). Paging does not change it (ISS-474 / T-1234).
+  private(set) var searchHitCount = 0
 
   var pressedShortcutItem: HistoryItemDecorator? {
     pressedShortcutItem(for: NSApp.currentEvent)
@@ -220,12 +245,48 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   private let search = Search()
   private let sorter = Sorter()
-  private let throttler = Throttler(minimumDelay: 0.06)
   private let pinManager = PinManager()
   private var allPinnedItems: [HistoryItemDecorator] { pinManager.pinnedItems }
   private var allUnpinnedItems: [HistoryItemDecorator] = []
   private var filteredPinnedItems: [HistoryItemDecorator] = []
   private var filteredUnpinnedItems: [HistoryItemDecorator] = []
+
+  // MARK: Search scheduling state (ISS-474 / T-1234)
+
+  @ObservationIgnored
+  private var searchDebounceTask: Task<Void, Never>?
+  @ObservationIgnored
+  private var searchRunTask: Task<Void, Never>?
+  /// Monotonic token: a debounced or background search whose generation is no
+  /// longer current is discarded without touching main-actor state.
+  @ObservationIgnored
+  private var searchGeneration = 0
+  /// Latest background match result, kept for materializing further pages.
+  @ObservationIgnored
+  private var lastSearchMatches: [Search.TitleMatch] = []
+  /// Complete ordered hit-index list of the latest exact/mixed-substring
+  /// query, used to narrow incrementally on the next appended character.
+  @ObservationIgnored
+  private var lastSearchFullHits: [Int]?
+  @ObservationIgnored
+  private var lastSearchQuery = ""
+  @ObservationIgnored
+  private var lastSearchFilterKey = ""
+  /// Recent prefix results (exact / mixed substring) so backspace or a
+  /// re-typed prefix is answered from cache without a scan.
+  @ObservationIgnored
+  private var searchPrefixCache: [String: SearchPrefixEntry] = [:]
+  @ObservationIgnored
+  private var searchPrefixOrder: [String] = []
+  @ObservationIgnored
+  private var searchPrefixFilterKey = ""
+  /// Number of `lastSearchMatches` positions already materialized into
+  /// `filteredUnpinnedItems`.
+  @ObservationIgnored
+  private var materializedSearchMatchCount = 0
+  /// Decorators that currently own keyboard shortcuts (first 9 unpinned).
+  @ObservationIgnored
+  private var lastShortcutItems: [HistoryItemDecorator] = []
 
   // MARK: Full-history index and decorator cache (ISS-451 / T-1157)
 
@@ -405,6 +466,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     // before the search debounce fires. Keep that fallback render-capped too,
     // so the first keystroke never renders the full history.
     filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
+    resetSearchState()
     unpinnedIndex.removeAll()
     indexGeneration = -1
     indexDirty = false
@@ -532,6 +594,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     if !unpinnedIndex.isEmpty {
       unpinnedIndex.removeAll { ids.contains($0.persistentID) }
     }
+    invalidateSearchCaches()
   }
 
   /// Brings the stored unpinned history down to `maxSize` items, oldest in the
@@ -701,7 +764,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       "indexReady entries=\(indexedCount, privacy: .public) elapsedMs=\(Int(Date().timeIntervalSince(startedAt) * 1000), privacy: .public)"
     )
     if !searchQuery.isEmpty {
-      updateSearchResults()
+      scheduleSearch(immediate: true)
     }
   }
 
@@ -712,12 +775,14 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     if let cached = decoratorCache[entry.persistentID] {
       return cached
     }
-    let wantedID = entry.persistentID
-    var descriptor = FetchDescriptor<HistoryItem>(
-      predicate: #Predicate<HistoryItem> { $0.persistentModelID == wantedID }
-    )
-    descriptor.fetchLimit = 1
-    guard let model = try? Storage.shared.context.fetch(descriptor).first else {
+    // `ModelContext.model(for:)` resolves a registered/faulted model straight
+    // from its persistent identifier instead of building and running a new
+    // FetchDescriptor per match (ISS-474 / T-1234: the per-keystroke
+    // materialization cost on a 50k store). `ForgetInMemory` keeps deleted
+    // ids out of the index, and the cast returns nil for anything else.
+    let context = Storage.shared.context
+    guard let model = context.model(for: entry.persistentID) as? HistoryItem,
+          !model.isDeleted else {
       return nil
     }
     let decorator = HistoryItemDecorator(model, light: true)
@@ -867,6 +932,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     let id = item.persistentModelID
     removeIndexEntry(for: item)
     decoratorCache.removeValue(forKey: id)
+    invalidateSearchCaches()
   }
 
   @MainActor
@@ -951,7 +1017,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     if searchQuery.isEmpty {
       updateUnpinnedShortcuts()
     } else {
-      updateSearchResults()
+      scheduleSearch(immediate: true)
     }
     AppState.shared.popup.needsResize = true
     // Custom rules targeting pinboards tag the card as soon as it enters
@@ -1236,6 +1302,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
     unpinnedIndex.removeAll()
     decoratorCache.removeAll()
+    invalidateSearchCaches()
     PinboardStore.shared.retainOnly(fingerprints: pinnedFingerprints)
 
     Clipboard.shared.clear()
@@ -1275,6 +1342,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
     unpinnedIndex.removeAll()
     decoratorCache.removeAll()
+    invalidateSearchCaches()
     PinboardStore.shared.retainOnly(fingerprints: [])
 
     Clipboard.shared.clear()
@@ -1596,40 +1664,365 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     return nil
   }
 
-  private func updateSearchResults() {
-    // Drop any highlight deferred for the previous query's off-screen results.
-    clearDeferredHighlights()
+  // MARK: - Search scheduling, background matching and paging (ISS-474 / T-1234)
 
-    filteredPinnedItems = filteredItems(
-      from: search.search(string: searchQuery, within: allPinnedItems)
-    )
-    if searchQuery.isEmpty {
-      // Clear highlights from the previous query's matches (search() used to do
-      // this by returning every item for an empty string), then restore the
-      // same capped fallback as load() so the next search keystroke's debounce
-      // window does not render the full unpinned history either.
-      filteredUnpinnedItems.forEach { $0.highlight("", []) }
-      filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
-    } else if isFullHistoryIndexReady {
-      // Full history: match the lightweight index built by load(), then
-      // materialize decorators only for the matches that can be shown
-      // (ISS-451 / T-1157).
-      filteredUnpinnedItems = filteredUnpinnedFromIndex(
-        from: search.match(
-          string: searchQuery,
-          titles: cachedIndexTitles(),
-          limit: Self.maxSearchResultDecorators
-        )
+  /// Re-schedules the search for the current `searchQuery`. Empty input is
+  /// restored immediately (no debounce, no scan); non-empty input is debounced
+  /// briefly and then matched off the main actor. A new keystroke cancels both
+  /// the pending debounce and any in-flight background scan (generation token
+  /// + cooperative cancellation inside `SearchEngine`).
+  private func scheduleSearch(immediate: Bool = false) {
+    searchGeneration += 1
+    let generation = searchGeneration
+    searchDebounceTask?.cancel()
+    searchDebounceTask = nil
+    // Abandon any in-flight scan immediately; its generation is stale and
+    // `SearchEngine` stops at the next cancellation check.
+    searchRunTask?.cancel()
+    searchRunTask = nil
+
+    let query = searchQuery
+    if query.isEmpty {
+      applyEmptySearch()
+      return
+    }
+
+    // A prefix-cache hit (backspace / re-typed prefix) applies synchronously
+    // from cache, so it skips the debounce and shows the previous result
+    // immediately. Only a fresh query waits out the short debounce.
+    var runImmediately = immediate
+    if !runImmediately, isFullHistoryIndexReady,
+       searchPrefixCache[cacheKey(query: query, filterKey: searchFilterKey)] != nil {
+      runImmediately = true
+    }
+
+    searchDebounceTask = Task { [weak self] in
+      if !runImmediately {
+        try? await Task.sleep(for: .milliseconds(Self.searchDebounceMilliseconds))
+      }
+      guard !Task.isCancelled else { return }
+      self?.beginBackgroundSearch(query: query, generation: generation)
+    }
+  }
+
+  private func beginBackgroundSearch(query: String, generation: Int) {
+    guard generation == searchGeneration, query == searchQuery else { return }
+    searchRunTask?.cancel()
+    searchRunTask = nil
+
+    let mode = Defaults[.searchMode]
+    let filterKey = searchFilterKey
+    let usingFullIndex = isFullHistoryIndexReady
+    let startedAtNanos = DispatchTime.now().uptimeNanoseconds
+
+    if usingFullIndex, let cached = searchPrefixCache[cacheKey(query: query, filterKey: filterKey)] {
+      // Backspace / re-typed prefix: reuse the cached result, zero scan.
+      applySearchOutcome(
+        SearchOutcome(
+          matches: cached.matches,
+          fullHits: cached.fullHits,
+          hitCount: cached.hitCount,
+          incremental: true,
+          matchMs: 0,
+          sortMs: 0
+        ),
+        query: query,
+        filterKey: filterKey,
+        mode: cached.mode,
+        usingFullIndex: true,
+        startedAtNanos: startedAtNanos,
+        fromCache: true
       )
+      return
+    }
+
+    let titles: [String]
+    if usingFullIndex {
+      titles = cachedIndexTitles()
     } else {
       // Index still building (first seconds after launch): search whatever is
       // materialized in the window so far.
-      filteredUnpinnedItems = filteredItems(
-        from: search.search(string: searchQuery, within: allUnpinnedItems)
-      )
+      titles = allUnpinnedItems.map(\.title)
     }
 
+    // Incremental narrowing: when the new query extends the last applied
+    // query and filter conditions (mode / index generation / sort) are
+    // unchanged, every new exact hit is also a hit of the previous prefix, so
+    // only that previous hit-index set has to be scanned.
+    let narrowingCandidates: [Int]?
+    if usingFullIndex,
+       mode == .exact || mode == .mixed,
+       let previousHits = lastSearchFullHits,
+       !lastSearchQuery.isEmpty,
+       lastSearchFilterKey == filterKey,
+       query.count > lastSearchQuery.count,
+       query.hasPrefix(lastSearchQuery) {
+      narrowingCandidates = previousHits
+    } else {
+      narrowingCandidates = nil
+    }
+
+    let collectAllHits = usingFullIndex && (mode == .exact || mode == .mixed)
+    let matchLimit = Self.maxSearchResultDecorators
+
+    searchRunTask = Task.detached(priority: .userInitiated) { [weak self] in
+      let outcome = SearchEngine.run(
+        string: query,
+        titles: titles,
+        mode: mode,
+        candidates: narrowingCandidates,
+        limit: matchLimit,
+        collectAllHits: collectAllHits
+      )
+      guard !Task.isCancelled else { return }
+      await self?.finishBackgroundSearch(
+        outcome: outcome,
+        query: query,
+        generation: generation,
+        filterKey: filterKey,
+        mode: mode,
+        usingFullIndex: usingFullIndex,
+        startedAtNanos: startedAtNanos
+      )
+    }
+  }
+
+  private func finishBackgroundSearch(
+    outcome: SearchOutcome,
+    query: String,
+    generation: Int,
+    filterKey: String,
+    mode: Search.Mode,
+    usingFullIndex: Bool,
+    startedAtNanos: UInt64
+  ) {
+    guard generation == searchGeneration, query == searchQuery else { return }
+    applySearchOutcome(
+      outcome,
+      query: query,
+      filterKey: filterKey,
+      mode: mode,
+      usingFullIndex: usingFullIndex,
+      startedAtNanos: startedAtNanos,
+      fromCache: false
+    )
+  }
+
+  private func applySearchOutcome(
+    _ outcome: SearchOutcome,
+    query: String,
+    filterKey: String,
+    mode: Search.Mode,
+    usingFullIndex: Bool,
+    startedAtNanos: UInt64,
+    fromCache: Bool
+  ) {
+    let applyStarted = DispatchTime.now().uptimeNanoseconds
+    clearDeferredHighlights()
+
+    // Pinned items are few in practice and searched synchronously in full.
+    filteredPinnedItems = filteredItems(
+      from: search.search(string: query, within: allPinnedItems)
+    )
+
+    lastSearchQuery = query
+    lastSearchFilterKey = filterKey
+    lastSearchMatches = outcome.matches
+    lastSearchFullHits = outcome.fullHits
+    materializedSearchMatchCount = 0
+
+    let newUnpinned: [HistoryItemDecorator]
+    if usingFullIndex {
+      // Only the first page is materialized on the main thread; further pages
+      // are pulled in by `ensureSearchResultsMaterialized(through:)` when
+      // scrolling or keyboard navigation approaches the end.
+      let pageEnd = min(Self.searchPageSize, lastSearchMatches.count)
+      newUnpinned = materializeSearchMatches(from: 0, to: pageEnd)
+      materializedSearchMatchCount = pageEnd
+      searchHitCount = outcome.hitCount + filteredPinnedItems.count
+      if let fullHits = outcome.fullHits {
+        storePrefixEntry(
+          query: query,
+          filterKey: filterKey,
+          entry: SearchPrefixEntry(
+            mode: mode,
+            matches: outcome.matches,
+            fullHits: fullHits,
+            hitCount: outcome.hitCount
+          )
+        )
+      }
+      trimDecoratorCache()
+    } else {
+      newUnpinned = filteredItems(
+        from: search.search(string: query, within: allUnpinnedItems)
+      )
+      materializedSearchMatchCount = newUnpinned.count
+      searchHitCount = newUnpinned.count + filteredPinnedItems.count
+    }
+    filteredUnpinnedItems = newUnpinned
+
     updateUnpinnedShortcuts()
+    AppState.shared.navigator.highlightFirst()
+    AppState.shared.popup.needsResize = true
+
+    let finished = DispatchTime.now().uptimeNanoseconds
+    let totalMs = Self.elapsedMs(from: startedAtNanos, to: finished)
+    let materializeMs = Self.elapsedMs(from: applyStarted, to: finished)
+    let incrementalFlag = outcome.incremental ? 1 : 0
+    let cacheFlag = fromCache ? 1 : 0
+    SearchPerfLog.logger.notice(
+      "search queryLen=\(query.count, privacy: .public) mode=\(mode.rawValue, privacy: .public) totalMs=\(totalMs, privacy: .public) matchMs=\(outcome.matchMs, privacy: .public) sortMs=\(outcome.sortMs, privacy: .public) materializeMs=\(materializeMs, privacy: .public) hitCount=\(outcome.hitCount, privacy: .public) renderedCount=\(newUnpinned.count, privacy: .public) incremental=\(incrementalFlag, privacy: .public) cache=\(cacheFlag, privacy: .public)"
+    )
+  }
+
+  /// Restores the unfiltered list immediately when the search field is
+  /// cleared: no scan, no background hop, only the previously highlighted
+  /// decorators are reset.
+  private func applyEmptySearch() {
+    clearDeferredHighlights()
+    invalidateSearchCaches()
+    searchHitCount = 0
+
+    for item in allPinnedItems {
+      item.clearDeferredHighlight()
+      if item.attributedTitle != nil {
+        item.highlight("", [])
+      }
+    }
+    filteredPinnedItems = allPinnedItems
+
+    // Clear highlights from the previous query's matches, then restore the
+    // same capped fallback as load() so no full unpinned history is rendered.
+    for item in filteredUnpinnedItems {
+      item.clearDeferredHighlight()
+      if item.attributedTitle != nil {
+        item.highlight("", [])
+      }
+    }
+    filteredUnpinnedItems = Array(allUnpinnedItems.prefix(Self.maxRenderedUnpinnedItems))
+
+    updateUnpinnedShortcuts()
+    AppState.shared.navigator.select(item: firstUnpinnedItem)
+    AppState.shared.popup.needsResize = true
+  }
+
+  private func materializeSearchMatches(from start: Int, to end: Int) -> [HistoryItemDecorator] {
+    let upper = min(end, lastSearchMatches.count)
+    guard start < upper else { return [] }
+    var items: [HistoryItemDecorator] = []
+    items.reserveCapacity(upper - start)
+    let query = lastSearchQuery
+
+    for position in start..<upper {
+      let match = lastSearchMatches[position]
+      guard unpinnedIndex.indices.contains(match.index) else { continue }
+      let entry = unpinnedIndex[match.index]
+      guard let item = decorator(for: entry) else { continue }
+      if position < CardStripState.initialRenderCount {
+        item.clearDeferredHighlight()
+        item.highlight(query, match.ranges)
+      } else {
+        item.deferHighlight(query, ranges: match.ranges)
+        deferredHighlightItems.append(item)
+      }
+      items.append(item)
+    }
+
+    return items
+  }
+
+  /// Materializes further search-result pages on the main thread when the
+  /// rendered strip approaches the end of the materialized matches
+  /// (ISS-474 / T-1234). Bounded by `maxSearchResultDecorators`.
+  @MainActor
+  func ensureSearchResultsMaterialized(through index: Int) {
+    guard !searchQuery.isEmpty, isFullHistoryIndexReady else { return }
+    let available = min(lastSearchMatches.count, Self.maxSearchResultDecorators)
+    guard available > materializedSearchMatchCount else { return }
+    let needed = index + 1 + CardStripState.renderBatchSize
+    guard needed > materializedSearchMatchCount else { return }
+    let pageTarget = min(
+      ((needed + Self.searchPageSize - 1) / Self.searchPageSize) * Self.searchPageSize,
+      available
+    )
+    guard pageTarget > materializedSearchMatchCount else { return }
+    let more = materializeSearchMatches(from: materializedSearchMatchCount, to: pageTarget)
+    materializedSearchMatchCount = pageTarget
+    if !more.isEmpty {
+      filteredUnpinnedItems.append(contentsOf: more)
+    }
+    trimDecoratorCache()
+  }
+
+  /// Keyboard-navigation hook: before stepping away from `leadID`, extend the
+  /// materialized page when the lead card sits near the end of the loaded
+  /// results, so navigation keeps going through all matches.
+  @MainActor
+  func prepareSearchNavigation(from leadID: UUID?) {
+    guard !searchQuery.isEmpty,
+          isFullHistoryIndexReady,
+          lastSearchMatches.count > materializedSearchMatchCount,
+          let leadID,
+          let index = items.firstIndex(where: { $0.id == leadID }) else {
+      return
+    }
+    ensureSearchResultsMaterialized(through: index + 1)
+  }
+
+  private func cacheKey(query: String, filterKey: String) -> String {
+    "\(filterKey)|\(query)"
+  }
+
+  private var searchFilterKey: String {
+    "\(Defaults[.searchMode].rawValue)|\(indexGeneration)|\(indexVersion)|\(Defaults[.sortBy].rawValue)"
+  }
+
+  private func storePrefixEntry(query: String, filterKey: String, entry: SearchPrefixEntry) {
+    if searchPrefixFilterKey != filterKey {
+      searchPrefixFilterKey = filterKey
+      searchPrefixCache.removeAll(keepingCapacity: true)
+      searchPrefixOrder.removeAll(keepingCapacity: true)
+    }
+    let key = cacheKey(query: query, filterKey: filterKey)
+    if searchPrefixCache[key] == nil {
+      searchPrefixOrder.append(key)
+    }
+    searchPrefixCache[key] = entry
+    while searchPrefixOrder.count > Self.searchPrefixCacheLimit {
+      let evicted = searchPrefixOrder.removeFirst()
+      searchPrefixCache.removeValue(forKey: evicted)
+    }
+  }
+
+  private func resetSearchState() {
+    searchGeneration += 1
+    searchDebounceTask?.cancel()
+    searchDebounceTask = nil
+    searchRunTask?.cancel()
+    searchRunTask = nil
+    lastSearchQuery = ""
+    lastSearchFilterKey = ""
+    invalidateSearchCaches()
+    searchHitCount = 0
+  }
+
+  private func invalidateSearchCaches() {
+    // Any in-flight scan was computed against the previous index; bump the
+    // generation so its result is discarded if it lands after the mutation.
+    searchGeneration += 1
+    searchRunTask?.cancel()
+    searchRunTask = nil
+    lastSearchMatches = []
+    lastSearchFullHits = nil
+    materializedSearchMatchCount = 0
+    searchPrefixCache.removeAll(keepingCapacity: true)
+    searchPrefixOrder.removeAll(keepingCapacity: true)
+    searchPrefixFilterKey = ""
+  }
+
+  private static func elapsedMs(from start: UInt64, to end: UInt64) -> Int {
+    end >= start ? Int((end - start) / 1_000_000) : 0
   }
 
   private func cachedIndexTitles() -> [String] {
@@ -1638,37 +2031,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       indexTitlesCacheVersion = indexVersion
     }
     return indexTitlesCache
-  }
-
-  /// Maps full-history index matches to decorators, capped at
-  /// `maxSearchResultDecorators`. Highlighting stays lazy past the first
-  /// screenful, like `filteredItems(from:)`.
-  private func filteredUnpinnedFromIndex(from matches: [Search.TitleMatch]) -> [HistoryItemDecorator] {
-    let shown = matches.prefix(Self.maxSearchResultDecorators)
-    var items: [HistoryItemDecorator] = []
-    items.reserveCapacity(shown.count)
-
-    for (position, match) in shown.enumerated() {
-      guard unpinnedIndex.indices.contains(match.index) else { continue }
-      let entry = unpinnedIndex[match.index]
-      guard let item = decorator(for: entry) else { continue }
-      if position < CardStripState.initialRenderCount {
-        item.clearDeferredHighlight()
-        item.highlight(searchQuery, match.ranges)
-      } else {
-        item.deferHighlight(searchQuery, ranges: match.ranges)
-        deferredHighlightItems.append(item)
-      }
-      items.append(item)
-    }
-
-    if matches.count > items.count {
-      StartupLog.logger.notice(
-        "search matched=\(matches.count, privacy: .public) materialized=\(items.count, privacy: .public) reason=result-limit"
-      )
-    }
-    trimDecoratorCache()
-    return items
   }
 
   private func clearDeferredHighlights() {
@@ -1739,15 +2101,32 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   private func updateUnpinnedShortcuts() {
-    let shortcutItems = unpinnedItems.filter(\.isVisible)
-    for item in shortcutItems {
-      item.shortcuts = []
+    let shortcutItems = Array(unpinnedItems.filter(\.isVisible).prefix(9))
+    // Only touch decorators whose shortcut actually changes: every write
+    // invalidates the card through @Observable, and the old code cleared and
+    // re-assigned shortcuts on every matched card per keystroke
+    // (ISS-474 / T-1234).
+    if shortcutItems.count == lastShortcutItems.count,
+       zip(shortcutItems, lastShortcutItems).allSatisfy({ $0.id == $1.id }) {
+      return
     }
+    let newIDs = Set(shortcutItems.map(\.id))
+    for item in lastShortcutItems where !newIDs.contains(item.id) {
+      if !item.shortcuts.isEmpty {
+        item.shortcuts = []
+      }
+    }
+    for (index, item) in shortcutItems.enumerated() {
+      let shortcuts = KeyShortcut.create(character: String(index + 1))
+      if !Self.sameShortcuts(item.shortcuts, shortcuts) {
+        item.shortcuts = shortcuts
+      }
+    }
+    lastShortcutItems = shortcutItems
+  }
 
-    var index = 1
-    for item in shortcutItems.prefix(9) {
-      item.shortcuts = KeyShortcut.create(character: String(index))
-      index += 1
-    }
+  private static func sameShortcuts(_ lhs: [KeyShortcut], _ rhs: [KeyShortcut]) -> Bool {
+    guard lhs.count == rhs.count else { return false }
+    return zip(lhs, rhs).allSatisfy { $0.key == $1.key && $0.modifierFlags == $1.modifierFlags }
   }
 }

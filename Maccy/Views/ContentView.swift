@@ -28,7 +28,13 @@ struct ContentView: View {
 
             FooterView(footer: appState.footer)
           }
-          .animation(.default.speed(3), value: appState.history.items)
+          // Driving the strip with an implicit animation while a search query
+          // changes re-diffs/animates every visible card on each keystroke;
+          // keep it for idle add/delete only (ISS-474 / T-1234).
+          .animation(
+            appState.history.searchQuery.isEmpty ? .default.speed(3) : nil,
+            value: appState.history.items
+          )
           .animation(
             .default.speed(3),
             value: appState.history.pasteStack?.id
