@@ -214,12 +214,18 @@ struct KeyHandlingView<Content: View>: View {
 }
 
 extension CardStripState {
-  /// Switches to the next/previous category tab ("clipboard"),
-  /// wrapping around. Selection is clamped to the new list by
-  /// HistoryListView when the category changes.
+  /// Switches to the next/previous category tab, wrapping around. Only the
+  /// categories enabled in Settings participate (`.all` is always present).
+  /// Selection is clamped to the new list by HistoryListView when the
+  /// category changes.
   func stepCategory(delta: Int) {
-    let categories = CardCategory.allCases
-    guard let index = categories.firstIndex(of: category) else { return }
+    let categories = SmartCategoryStore.shared.enabledCategories
+    guard let first = categories.first else { return }
+    guard let index = categories.firstIndex(of: category) else {
+      pinboardID = nil
+      category = first
+      return
+    }
     pinboardID = nil
     category = categories[(index + delta + categories.count) % categories.count]
   }

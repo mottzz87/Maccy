@@ -19,6 +19,7 @@ struct HistoryListView: View {
   @State private var stripState = CardStripState.shared
   @State private var filterCache = CardFilterCache()
   @State private var pinboardStore = PinboardStore.shared
+  @State private var smartStore = SmartCategoryStore.shared
   @Default(.maxDisplayedItems) private var maxDisplayedItems
 
   private var pinnedItems: [HistoryItemDecorator] {
@@ -43,6 +44,7 @@ struct HistoryListView: View {
       pinboardAnchors: pinboardAnchors,
       query: searchQuery,
       indexGeneration: indexGeneration,
+      categoryGeneration: smartStore.generation,
       pinned: pinned,
       unpinned: unpinned
     )
@@ -67,7 +69,7 @@ struct HistoryListView: View {
     }
     let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
     let pinboardKey = activeBoard.map { "\($0.id):\($0.itemIDs.joined(separator: ","))" } ?? ""
-    let windowKey = "\(stripState.category.rawValue)|\(pinboardKey)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)"
+    let windowKey = "\(stripState.category.rawValue)|\(pinboardKey)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)|\(smartStore.generation)"
     let renderedItems = Array(items.prefix(min(stripState.renderedCount, items.count)))
 
     ScrollView(.horizontal, showsIndicators: false) {

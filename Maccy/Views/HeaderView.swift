@@ -17,7 +17,7 @@ struct HeaderView: View {
   }()
 
   var body: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: 6) {
       if let error = stripState.storageError {
         errorBanner(error)
       }
@@ -41,10 +41,15 @@ struct HeaderView: View {
         headerActions
       }
       .frame(height: 32)
+
+      // Built-in default category entry row (Images / Video / Bank Card /
+      // Secrets / Links / Pinned). Hidden categories disappear from this row
+      // only; the history itself is never deleted.
+      CategoryBarView()
     }
-    .padding(.top, 12)
+    .padding(.top, 10)
     .padding(.horizontal, 18)
-    .padding(.bottom, 8)
+    .padding(.bottom, 6)
     .background(.clear)
     .opacity(appState.searchVisible ? 1 : 0)
     .accessibilityHidden(!appState.searchVisible)

@@ -257,14 +257,63 @@ final class PinboardStore {
   }
 
   func removeFromAllBoards(fingerprint: String) {
+    removeFromAllBoards(fingerprints: [fingerprint])
+  }
+
+  /// Batch variant used when history items are deleted (single delete,
+  /// scoped clear): memberships of deleted cards must not linger, or
+  /// re-copying the same content would silently rejoin the tag.
+  func removeFromAllBoards(fingerprints: Set<String>) {
+    guard !fingerprints.isEmpty else { return }
     var changed = false
-    for index in boards.indices where boards[index].itemIDs.contains(fingerprint) {
-      boards[index].itemIDs.removeAll { $0 == fingerprint }
+    for index in boards.indices {
+      let before = boards[index].itemIDs.count
+      boards[index].itemIDs.removeAll { fingerprints.contains($0) }
+      changed = changed || boards[index].itemIDs.count != before
       if var anchors = boards[index].itemAnchors {
-        anchors.removeValue(forKey: fingerprint)
+        let anchorsBefore = anchors.count
+        anchors = anchors.filter { !fingerprints.contains($0.key) }
         boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
+        changed = changed || boards[index].itemAnchors?.count != anchorsBefore
       }
-      changed = true
+    }
+    if changed {
+      persist()
+    }
+  }
+
+  func remove(fingerprints: Set<String>, fromBoard id: String) {
+    guard !fingerprints.isEmpty,
+          let index = boards.firstIndex(where: { $0.id == id }) else { return }
+    let before = boards[index].itemIDs.count
+    boards[index].itemIDs.removeAll { fingerprints.contains($0) }
+    var changed = boards[index].itemIDs.count != before
+    if var anchors = boards[index].itemAnchors {
+      let anchorsBefore = anchors.count
+      anchors = anchors.filter { !fingerprints.contains($0.key) }
+      boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
+      changed = changed || boards[index].itemAnchors?.count != anchorsBefore
+    }
+    if changed {
+      persist()
+    }
+  }
+
+  /// Drops every membership except the given fingerprints. Used by the
+  /// default clear, which deletes all unpinned items but keeps pinned
+  /// ones (and their tag memberships).
+  func retainOnly(fingerprints: Set<String>) {
+    var changed = false
+    for index in boards.indices {
+      let before = boards[index].itemIDs.count
+      boards[index].itemIDs.removeAll { !fingerprints.contains($0) }
+      changed = changed || boards[index].itemIDs.count != before
+      if var anchors = boards[index].itemAnchors {
+        let anchorsBefore = anchors.count
+        anchors = anchors.filter { fingerprints.contains($0.key) }
+        boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
+        changed = changed || boards[index].itemAnchors?.count != anchorsBefore
+      }
     }
     if changed {
       persist()
