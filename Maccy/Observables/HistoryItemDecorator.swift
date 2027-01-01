@@ -27,18 +27,44 @@ class HistoryItemDecorator: Identifiable, Hashable, HasVisibility {
   }
   var shortcuts: [KeyShortcut] = []
 
+  /// Resolved once and cached (ISS-471 / T-1228): the card body reads this
+  /// several times per render and `urlForApplication` is a LaunchServices
+  /// lookup — 24 cards × every search keystroke added up.
+  @ObservationIgnored
+  private var cachedApplication: String??
   var application: String? {
+    if let cachedApplication {
+      return cachedApplication
+    }
+    let resolved: String?
     if item.universalClipboard {
-      return "iCloud"
+      resolved = "iCloud"
+    } else if let bundle = item.application,
+      let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+      resolved = url.deletingPathExtension().lastPathComponent
+    } else {
+      resolved = nil
     }
+    cachedApplication = resolved
+    return resolved
+  }
 
-    guard let bundle = item.application,
-      let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
-    else {
-      return nil
+  /// Card classification cached per decorator (ISS-471 / T-1228): classify
+  /// runs secret/entropy and smart-rule checks, and the card body asked for
+  /// it on every render. Recomputed once after the preview text loads,
+  /// since classification prefers the preview over the title.
+  @ObservationIgnored
+  private var cachedKind: CardKind?
+  @ObservationIgnored
+  private var cachedKindPreviewLoaded = false
+  var cardKind: CardKind {
+    if let cachedKind, cachedKindPreviewLoaded == previewTextLoaded {
+      return cachedKind
     }
-
-    return url.deletingPathExtension().lastPathComponent
+    let kind = CardClassifier.classify(self)
+    cachedKind = kind
+    cachedKindPreviewLoaded = previewTextLoaded
+    return kind
   }
 
   var hasImage: Bool { item.image != nil }

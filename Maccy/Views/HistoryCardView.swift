@@ -523,11 +523,14 @@ struct HistoryCardView: View {
   private static let bodyCharacterLimit = 600
 
   private var hasTags: Bool {
-    !pinboardStore.boards(forFingerprint: cardFingerprint).isEmpty
+    // No boards → no tags; skip the content fingerprint (SHA-256 over the
+    // item's contents) entirely (ISS-471 / T-1228).
+    guard !pinboardStore.boards.isEmpty else { return false }
+    return !pinboardStore.boards(forFingerprint: cardFingerprint).isEmpty
   }
 
   private var kind: CardKind {
-    CardClassifier.classify(item)
+    item.cardKind
   }
 
   /// Static "first copied" timestamp, formatted from the stored date only.
@@ -823,7 +826,8 @@ struct HistoryCardView: View {
   /// Compact multi-tag strip: 0 tags renders nothing, 1-3 shown, 4+ = 2 + "+N".
   @ViewBuilder
   private var tagStrip: some View {
-    let boards = pinboardStore.boards(forFingerprint: cardFingerprint)
+    let boards = pinboardStore.boards.isEmpty
+      ? [] : pinboardStore.boards(forFingerprint: cardFingerprint)
     if !boards.isEmpty {
       let shown = boards.count > 3 ? Array(boards.prefix(2)) : boards
       HStack(spacing: 4) {

@@ -135,10 +135,11 @@ final class PinboardStore {
   }
 
   /// All tags attached to a card, in board order. O(1) via reverse index.
+  /// (ISS-471 / T-1228: this used to rebuild a board dictionary on every
+  /// call — every card, every render, every search keystroke.)
   func boards(forFingerprint fingerprint: String) -> [Pinboard] {
     guard let ids = fingerprintToBoardIDs[fingerprint] else { return [] }
-    let byID = Dictionary(uniqueKeysWithValues: boards.map { ($0.id, $0) })
-    return ids.compactMap { byID[$0] }
+    return ids.compactMap { id in boards.first { $0.id == id } }
   }
 
   // MARK: - Tag CRUD
