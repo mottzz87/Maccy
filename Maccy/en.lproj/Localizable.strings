@@ -150,3 +150,5 @@
 "category_rule_match_fileExtension" = "File Extension";
 "category_rule_target_category" = "Default Category";
 "category_rule_target_pinboard" = "Custom Tag";
+
+"header_more_actions" = "More actions";

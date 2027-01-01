@@ -76,12 +76,9 @@ struct HeaderView: View {
   }
 
   private var scopePill: some View {
-    let searching = stripState.isSearching
     let searchActive = !appState.history.searchQuery.isEmpty
     let text: String
-    if searching {
-      text = NSLocalizedString("card_scope_searching", comment: "")
-    } else if searchActive {
+    if searchActive {
       text = String(
         format: NSLocalizedString("card_scope_matches_format", comment: ""),
         stripState.visibleCount
@@ -100,7 +97,7 @@ struct HeaderView: View {
         totalText
       )
     }
-    let highlighted = searching || searchActive
+    let highlighted = searchActive
     return Text(verbatim: text)
       .font(.system(size: 11, weight: .medium))
       .monospacedDigit()
@@ -116,47 +113,37 @@ struct HeaderView: View {
       )
   }
 
+  /// Single overflow (···) menu: Settings and Quit live inside it, so the
+  /// header's top-right corner stays one quiet icon (T-1224).
   private var headerActions: some View {
-    HStack(spacing: 6) {
-      headerActionButton(
-        systemName: "gearshape",
-        tooltip: Text("preferences"),
-        label: Text("preferences"),
-        identifier: "open-settings"
-      ) {
+    Menu {
+      Button {
         appState.openPreferences()
+      } label: {
+        Label("preferences", systemImage: "gearshape")
       }
+      .accessibilityIdentifier("open-settings")
 
-      headerActionButton(
-        systemName: "power",
-        tooltip: Text("quit_tooltip"),
-        label: Text("quit"),
-        identifier: "quit-app"
-      ) {
+      Button(role: .destructive) {
         appState.quit()
+      } label: {
+        Label("quit", systemImage: "power")
       }
-    }
-  }
-
-  private func headerActionButton(
-    systemName: String,
-    tooltip: Text,
-    label: Text,
-    identifier: String,
-    action: @escaping @MainActor () -> Void
-  ) -> some View {
-    Button(action: action) {
-      Image(systemName: systemName)
-        .font(.system(size: 12.5, weight: .medium))
+      .accessibilityIdentifier("quit-app")
+    } label: {
+      Image(systemName: "ellipsis")
+        .font(.system(size: 12.5, weight: .semibold))
         .foregroundStyle(DockPalette.fgSecondary(colorScheme))
         .frame(width: 28, height: 28)
         .background(DockPalette.pillBackground(colorScheme), in: Circle())
         .contentShape(Circle())
     }
-    .buttonStyle(.plain)
-    .help(tooltip)
-    .accessibilityLabel(label)
-    .accessibilityIdentifier(identifier)
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help(Text("header_more_actions"))
+    .accessibilityLabel(Text("header_more_actions"))
+    .accessibilityIdentifier("header-more-actions")
   }
 
   private func errorBanner(_ message: String) -> some View {

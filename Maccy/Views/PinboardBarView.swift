@@ -104,21 +104,11 @@ struct PinboardBarView: View {
     Button {
       openEditor(.create)
     } label: {
-      HStack(spacing: 4) {
-        Image(systemName: "plus")
-          .font(.system(size: 12, weight: .semibold))
-        if store.boards.isEmpty {
-          Text(LocalizedStringKey("pinboard_add_label"))
-            .font(.system(size: 12, weight: .medium))
-        }
-      }
-      .foregroundStyle(DockPalette.fgSecondary(colorScheme))
-      .padding(.horizontal, store.boards.isEmpty ? 10 : 0)
-      .frame(width: store.boards.isEmpty ? nil : 24, height: 24)
-      .background(
-        DockPalette.pillBackground(colorScheme),
-        in: store.boards.isEmpty ? AnyShape(Capsule()) : AnyShape(Circle())
-      )
+      Image(systemName: "plus")
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+        .frame(width: 24, height: 24)
+        .background(DockPalette.pillBackground(colorScheme), in: Circle())
       .contentShape(Capsule())
     }
     .buttonStyle(.plain)

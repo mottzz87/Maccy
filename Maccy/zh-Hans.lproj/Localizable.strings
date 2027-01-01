@@ -157,3 +157,5 @@
 "category_rule_match_fileExtension" = "文件扩展名";
 "category_rule_target_category" = "默认分类";
 "category_rule_target_pinboard" = "自定义标签";
+
+"header_more_actions" = "更多操作";

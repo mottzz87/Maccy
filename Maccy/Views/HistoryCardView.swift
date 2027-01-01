@@ -399,38 +399,37 @@ enum CardListBuilder {
   }
 }
 
-/// Shared, view-only state for the dock: category filter, search-in-flight flag,
+/// Shared, view-only state for the dock: category filter,
 /// storage error banner and the snapshot used for horizontal keyboard navigation.
 @Observable
 final class CardStripState {
   static let shared = CardStripState()
 
   /// First screenful rendered when the list or a search result is shown.
-  static let initialRenderCount = 100
+  static let initialRenderCount = 24
   /// Cards appended each time the user scrolls close to the rendered end.
-  static let renderBatchSize = 20
+  static let renderBatchSize = 24
   /// How many cards before the rendered end trigger the next batch.
-  static let preloadThreshold = 6
+  static let preloadThreshold = 12
 
   var category: CardCategory = .all
   /// Active pinboard tag filter (`nil` = no tag filter).
   var pinboardID: String?
   /// Card whose tag editor popover should open (⌘T / hover tag button).
   var tagEditorItemID: UUID?
-  var isSearching = false
   var storageError: String?
 
   private(set) var visibleItems: [HistoryItemDecorator] = []
   /// Total number of candidates (search matches or display-limited history).
   private(set) var visibleCount = 0
-  /// Number of cards currently materialized in the strip: starts at 100 and
-  /// grows by 20 while scrolling (ISS-438 / T-1141).
+  /// Number of cards currently materialized in the strip: starts at 24 and
+  /// grows by 24 while scrolling (ISS-438 / T-1141).
   private(set) var renderedCount = 0
 
   private var windowKey = ""
 
   /// Updates the candidate list. The incremental render window resets to the
-  /// first 100 cards whenever the window key changes (query, category,
+  /// first 24 cards whenever the window key changes (query, category,
   /// display limit or a reload of the history).
   func updateVisible(items: [HistoryItemDecorator], windowKey: String) {
     visibleItems = items
@@ -444,7 +443,7 @@ final class CardStripState {
     }
   }
 
-  /// Resets the incremental render window back to the first 100 cards
+  /// Resets the incremental render window back to the first 24 cards
   /// (called when the popup reopens).
   func resetRenderWindow() {
     renderedCount = min(Self.initialRenderCount, visibleCount)
@@ -1278,47 +1277,5 @@ struct HistoryCardView: View {
       let count = item.text.count
       return String(format: NSLocalizedString("card_chars_format", comment: ""), count)
     }
-  }
-}
-
-// MARK: - Loading skeleton
-
-struct CardSkeletonView: View {
-  @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var shimmer = false
-
-  private var shape: RoundedRectangle {
-    RoundedRectangle(cornerRadius: Popup.cardCornerRadius, style: .continuous)
-  }
-
-  var body: some View {
-    ZStack {
-      shape.fill(DockPalette.pillBackground(colorScheme))
-      if !reduceMotion {
-        shape
-          .fill(
-            LinearGradient(
-              colors: [
-                Color.clear,
-                DockPalette.cardSurface(colorScheme).opacity(0.75),
-                Color.clear
-              ],
-              startPoint: .leading,
-              endPoint: .trailing
-            )
-          )
-          .offset(x: shimmer ? Popup.cardWidth : -Popup.cardWidth)
-      }
-    }
-    .frame(width: Popup.cardWidth, height: Popup.cardHeight)
-    .clipShape(shape)
-    .onAppear {
-      guard !reduceMotion else { return }
-      withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
-        shimmer = true
-      }
-    }
-    .accessibilityHidden(true)
   }
 }
