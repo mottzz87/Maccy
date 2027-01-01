@@ -216,7 +216,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   private let search = Search()
   private let sorter = Sorter()
-  private let throttler = Throttler(minimumDelay: 0.2)
+  private let throttler = Throttler(minimumDelay: 0.06)
   private let pinManager = PinManager()
   private var allPinnedItems: [HistoryItemDecorator] { pinManager.pinnedItems }
   private var allUnpinnedItems: [HistoryItemDecorator] = []
@@ -228,7 +228,17 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// Metadata for every stored unpinned item, in display order. Built in
   /// pages after the window is on screen; full-history search runs over it.
   @ObservationIgnored
-  private var unpinnedIndex: [HistoryIndexEntry] = []
+  private var unpinnedIndex: [HistoryIndexEntry] = [] {
+    didSet { indexVersion += 1 }
+  }
+  /// Bumped on every index mutation; `indexTitlesCache` rebuilds lazily on
+  /// the next search instead of mapping 50k titles on every keystroke.
+  @ObservationIgnored
+  private var indexVersion = 0
+  @ObservationIgnored
+  private var indexTitlesCache: [String] = []
+  @ObservationIgnored
+  private var indexTitlesCacheVersion = -1
   /// The `loadGeneration` the index was built for; `-1` until it is ready.
   /// Observed (not @ObservationIgnored) so an active tag filter re-resolves
   /// from the full-history index as soon as the background build finishes
@@ -1601,7 +1611,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       // materialize decorators only for the matches that can be shown
       // (ISS-451 / T-1157).
       filteredUnpinnedItems = filteredUnpinnedFromIndex(
-        from: search.match(string: searchQuery, titles: unpinnedIndex.map(\.title))
+        from: search.match(string: searchQuery, titles: cachedIndexTitles())
       )
     } else {
       // Index still building (first seconds after launch): search whatever is
@@ -1612,6 +1622,14 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
 
     updateUnpinnedShortcuts()
+  }
+
+  private func cachedIndexTitles() -> [String] {
+    if indexTitlesCacheVersion != indexVersion {
+      indexTitlesCache = unpinnedIndex.map(\.title)
+      indexTitlesCacheVersion = indexVersion
+    }
+    return indexTitlesCache
   }
 
   /// Maps full-history index matches to decorators, capped at

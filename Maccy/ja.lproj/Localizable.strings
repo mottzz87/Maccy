@@ -35,3 +35,5 @@
 "pinboard_tag_action" = "タグ";
 "pinboard_new_board" = "新規タグ…";
 "pinboard_empty_title" = "このタグにカードはまだありません";
+
+"header_more_actions" = "その他の操作";
