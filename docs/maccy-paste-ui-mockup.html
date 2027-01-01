@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Maccy 仿 Paste 卡片流原型 — ISS-425 / T-1120</title>
+  <style>
+    :root {
+      --wall-bg-1: #dbe4f0;
+      --wall-bg-2: #edf2f8;
+      --dock-bg: rgba(244, 246, 250, 0.84);
+      --dock-border: rgba(25, 35, 55, 0.10);
+      --dock-shadow: 0 -18px 54px rgba(18, 28, 48, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      --card-bg: #ffffff;
+      --card-border: rgba(25, 35, 55, 0.08);
+      --card-shadow: 0 8px 22px rgba(20, 32, 54, 0.09);
+      --card-shadow-sel: 0 14px 32px rgba(43, 124, 246, 0.24);
+      --fg-primary: #1b2029;
+      --fg-secondary: #535d6c;
+      --fg-muted: #788292;
+      --pill-bg: rgba(25, 35, 55, 0.06);
+      --pill-active-bg: #ffffff;
+      --pill-active-shadow: 0 2px 8px rgba(20, 32, 54, 0.10);
+      --accent: #2b7cf6;
+      --hdr-text: #2b7cf6;
+      --hdr-link: #169c94;
+      --hdr-code: #3b5b92;
+      --hdr-secret: #d97706;
+      --hdr-image: #6e56cf;
+      --dot-all: #2b7cf6;
+      --dot-pin: #e0911e;
+      --dot-link: #169c94;
+      --dot-secret: #d97706;
+      --dot-image: #6e56cf;
+      --danger: #c93b34;
+      --danger-soft: rgba(201, 59, 52, 0.12);
+      --spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+    }
+
+    html[data-theme="dark"] {
+      --wall-bg-1: #0e131b;
+      --wall-bg-2: #171e29;
+      --dock-bg: rgba(28, 32, 39, 0.84);
+      --dock-border: rgba(255, 255, 255, 0.12);
+      --dock-shadow: 0 -22px 60px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+      --card-bg: #252a33;
+      --card-border: rgba(255, 255, 255, 0.08);
+      --card-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
+      --card-shadow-sel: 0 16px 34px rgba(76, 143, 245, 0.34);
+      --fg-primary: #eef1f6;
+      --fg-secondary: #aeb7c4;
+      --fg-muted: #828c9b;
+      --pill-bg: rgba(255, 255, 255, 0.08);
+      --pill-active-bg: rgba(255, 255, 255, 0.16);
+      --pill-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+      --accent: #5596f7;
+      --danger: #f06c64;
+      --danger-soft: rgba(240, 108, 100, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      color: var(--fg-primary);
+      background:
+        radial-gradient(circle at 20% 24%, rgba(43, 124, 246, 0.16), transparent 46%),
+        radial-gradient(circle at 82% 20%, rgba(22, 156, 148, 0.14), transparent 44%),
+        linear-gradient(170deg, var(--wall-bg-1), var(--wall-bg-2));
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .stage-top {
+      padding: 20px 20px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .stage-title {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .stage-title h1 {
+      margin: 0;
+      font: 600 16px/1.2 var(--font-sans);
+      letter-spacing: -0.01em;
+    }
+    .stage-title p {
+      margin: 0;
+      font: 400 12px/1.4 var(--font-sans);
+      color: var(--fg-secondary);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 5px;
+      border-radius: 999px;
+      background: var(--dock-bg);
+      border: 1px solid var(--dock-border);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+    .controls button {
+      border: 0;
+      background: transparent;
+      color: var(--fg-secondary);
+      font: 500 11.5px/1 var(--font-sans);
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 180ms var(--spring), color 180ms ease;
+    }
+    .controls button:hover { color: var(--fg-primary); background: var(--pill-bg); }
+    .controls button.active { background: var(--accent); color: #fff; }
+    .controls .sep { width: 1px; background: var(--dock-border); margin: 3px 2px; }
+
+    .dock {
+      width: 100%;
+      background: var(--dock-bg);
+      backdrop-filter: blur(36px) saturate(165%);
+      -webkit-backdrop-filter: blur(36px) saturate(165%);
+      border-top: 1px solid var(--dock-border);
+      box-shadow: var(--dock-shadow);
+      border-radius: 24px 24px 0 0;
+      padding: 12px 18px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .error-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 12px;
+      border-radius: 10px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font: 500 12px/1.2 var(--font-sans);
+    }
+    .error-banner.visible { display: flex; }
+    .error-banner button {
+      border: 0;
+      background: var(--danger);
+      color: #fff;
+      font: 500 11px/1 var(--font-sans);
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .dock-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .search-wrap {
+      width: 260px;
+      max-width: 100%;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      border: 1px solid transparent;
+      transition: border-color 180ms ease, background 180ms ease, box-shadow 220ms var(--spring);
+    }
+    .search-wrap:focus-within {
+      background: var(--card-bg);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(43, 124, 246, 0.16);
+    }
+    .search-wrap svg { width: 14px; height: 14px; color: var(--fg-muted); flex-shrink: 0; }
+    .search-wrap input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--fg-primary);
+      font: 400 12.5px/1.2 var(--font-sans);
+    }
+    .search-wrap input::placeholder { color: var(--fg-muted); }
+    .clear-btn {
+      border: 0;
+      background: transparent;
+      color: var(--fg-muted);
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      display: none;
+      padding: 0 2px;
+    }
+    .clear-btn.visible { display: inline-flex; }
+
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      overflow-x: auto;
+      padding-bottom: 1px;
+    }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab {
+      border: 0;
+      background: transparent;
+      color: var(--fg-secondary);
+      font: 500 12px/1 var(--font-sans);
+      padding: 7px 11px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 180ms var(--spring), color 160ms ease, box-shadow 180ms ease, transform 140ms var(--spring);
+    }
+    .tab:hover { background: var(--pill-bg); color: var(--fg-primary); }
+    .tab:active { transform: scale(0.95); }
+    .tab.active {
+      background: var(--pill-active-bg);
+      color: var(--fg-primary);
+      box-shadow: var(--pill-active-shadow);
+    }
+    .tab .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .scope-pill {
+      font: 500 11px/1 var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      color: var(--fg-secondary);
+      background: var(--pill-bg);
+      padding: 6px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .scope-pill.all {
+      background: rgba(22, 156, 148, 0.14);
+      color: #127d77;
+    }
+    html[data-theme="dark"] .scope-pill.all { color: #54d1c8; }
+
+    .strip {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      padding: 6px 2px 10px;
+      scroll-behavior: smooth;
+    }
+    .strip::-webkit-scrollbar { height: 6px; }
+    .strip::-webkit-scrollbar-thumb { background: rgba(120, 130, 150, 0.30); border-radius: 999px; }
+
+    .card {
+      width: 236px;
+      height: 204px;
+      flex-shrink: 0;
+      border-radius: 16px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      user-select: none;
+      position: relative;
+      transition: transform 240ms var(--spring), box-shadow 220ms var(--spring), border-color 180ms ease;
+    }
+    .card:hover:not(.selected) { transform: translateY(-2px); }
+    .card.selected {
+      transform: translateY(-5px) scale(1.015);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2.5px var(--accent), var(--card-shadow-sel);
+    }
+
+    .card-hdr {
+      height: 46px;
+      padding: 9px 12px 0;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .card-hdr.text { background: var(--hdr-text); }
+    .card-hdr.link { background: var(--hdr-link); }
+    .card-hdr.code { background: var(--hdr-code); }
+    .card-hdr.secret { background: var(--hdr-secret); }
+    .card-hdr.image { background: var(--hdr-image); }
+    .card-hdr-type {
+      font: 600 13px/1.1 var(--font-sans);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .card-hdr-time {
+      font: 400 11px/1.1 var(--font-sans);
+      opacity: 0.88;
+    }
+    .app-badge {
+      position: absolute;
+      right: 10px;
+      bottom: -11px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font: 700 12px/1 var(--font-sans);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.20);
+      border: 2px solid var(--card-bg);
+    }
+    .pin-flag {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ffe09e;
+      box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.14);
+    }
+
+    .card-body {
+      flex: 1;
+      padding: 15px 12px 8px;
+      font: 400 12.5px/1.48 var(--font-sans);
+      color: var(--fg-primary);
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 6;
+      -webkit-box-orient: vertical;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .card-body.code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.46;
+    }
+    .card-body.secret {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--fg-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .secret-mask {
+      letter-spacing: 1px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--pill-bg);
+      color: var(--fg-primary);
+    }
+    .card-img {
+      width: 100%;
+      height: 100%;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #2d5a88, #3d8b8c 55%, #90b9cc);
+      display: flex;
+      align-items: flex-end;
+      padding: 8px;
+      color: rgba(255, 255, 255, 0.94);
+      font: 500 11px/1.2 var(--font-sans);
+    }
+    .color-chip {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 8px;
+    }
+    .color-box {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+    }
+
+    .card-foot {
+      height: 28px;
+      padding: 0 12px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 400 11px/1 var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      color: var(--fg-muted);
+    }
+    .kbd {
+      font: 500 10.5px/1 var(--font-sans);
+      padding: 3px 6px;
+      border-radius: 6px;
+      background: var(--pill-bg);
+      color: var(--fg-secondary);
+    }
+    .card.selected .kbd {
+      background: rgba(43, 124, 246, 0.14);
+      color: var(--accent);
+    }
+
+    .card-skeleton {
+      width: 236px;
+      height: 204px;
+      flex-shrink: 0;
+      border-radius: 16px;
+      background: linear-gradient(90deg, var(--pill-bg) 25%, var(--card-bg) 50%, var(--pill-bg) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.1s ease-in-out infinite;
+    }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+    .empty-strip {
+      width: 100%;
+      height: 204px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: var(--fg-secondary);
+      font-size: 13px;
+    }
+    .empty-strip button {
+      border: 1px solid var(--dock-border);
+      background: var(--card-bg);
+      color: var(--fg-primary);
+      font: 500 12px/1 var(--font-sans);
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .dock-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 400 11px/1 var(--font-sans);
+      color: var(--fg-muted);
+      padding: 0 4px;
+    }
+    .dock-footer .hints { display: flex; flex-wrap: wrap; gap: 12px; }
+    .dock-footer button {
+      border: 0;
+      background: transparent;
+      color: var(--fg-secondary);
+      font: 500 11px/1 var(--font-sans);
+      cursor: pointer;
+      padding: 3px 7px;
+      border-radius: 6px;
+    }
+    .dock-footer button:hover { color: var(--danger); background: var(--danger-soft); }
+
+    .toast {
+      position: fixed;
+      top: 22px;
+      left: 50%;
+      transform: translate(-50%, -12px) scale(0.96);
+      opacity: 0;
+      pointer-events: none;
+      padding: 8px 15px;
+      border-radius: 999px;
+      background: var(--fg-primary);
+      color: var(--card-bg);
+      font: 500 12px/1 var(--font-sans);
+      transition: transform 220ms var(--spring), opacity 160ms ease;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.08s !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-top">
+    <div class="stage-title">
+      <h1>Maccy 仿 Paste 底部横向卡片流原型</h1>
+      <p>ISS-425 / T-1120 · 只改 UI 层（不动数据模型 / 1,000 条渲染上限 / 全量搜索逻辑）</p>
+    </div>
+    <div class="controls" role="toolbar">
+      <button data-state="normal" class="active">默认态</button>
+      <button data-state="search">全量搜索</button>
+      <button data-state="empty">空/无匹配</button>
+      <button data-state="loading">检索中</button>
+      <button data-state="error">只读异常</button>
+      <span class="sep"></span>
+      <button id="themeBtn">深色</button>
+    </div>
+  </div>
+
+  <section class="dock" aria-label="Maccy Paste 式底部卡片流">
+    <div class="error-banner" id="errorBanner">
+      <span>历史库只读，新复制内容暂不写入</span>
+      <button id="retryBtn">重试</button>
+    </div>
+
+    <div class="dock-header">
+      <div class="search-wrap">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="7" cy="7" r="4.5"></circle>
+          <path d="M10.5 10.5L14 14" stroke-linecap="round"></path>
+        </svg>
+        <input id="searchInput" type="text" placeholder="搜索 40,000 条历史…" autocomplete="off" />
+        <button class="clear-btn" id="clearBtn" aria-label="清除搜索">×</button>
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-cat="all"><span class="dot" style="background:var(--dot-all)"></span>剪贴板</button>
+        <button class="tab" data-cat="pin"><span class="dot" style="background:var(--dot-pin)"></span>置顶</button>
+        <button class="tab" data-cat="link"><span class="dot" style="background:var(--dot-link)"></span>实用链接</button>
+        <button class="tab" data-cat="secret"><span class="dot" style="background:var(--dot-secret)"></span>秘钥</button>
+        <button class="tab" data-cat="image"><span class="dot" style="background:var(--dot-image)"></span>图片</button>
+      </nav>
+
+      <span class="scope-pill" id="scopePill">最近 1,000 / 40,000</span>
+    </div>
+
+    <div class="strip" id="strip"></div>
+
+    <div class="dock-footer">
+      <div class="hints">
+        <span>← / → 选择卡片</span>
+        <span>⏎ 粘贴</span>
+        <span>⌥⏎ 纯文本</span>
+        <span>⌘P 置顶</span>
+        <span>Esc 关闭</span>
+      </div>
+      <button id="clearHistoryBtn">清空</button>
+    </div>
+  </section>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const DATA = [
+      { id: 'c1', type: 'text', label: '文本', time: '1 分钟前', app: 'N', appColor: '#d97706', pin: true, count: '52 字符',
+        body: '市川市国民健康保险税 第 7 期到期：2027-02-01\n已设置 2027-01-29 提醒缴纳。' },
+      { id: 'c2', type: 'link', label: '实用链接', time: '4 分钟前', app: 'S', appColor: '#2563eb', pin: false, count: '43 字符',
+        body: 'https://github.com/mottzz87/Maccy/actions' },
+      { id: 'c3', type: 'code', label: '代码', time: '9 分钟前', app: 'C', appColor: '#1e3a8a', pin: false, count: '116 字符',
+        body: 'static let maxRenderedUnpinnedItems = 1_000\n\nfunc unpinned() -> [Item] {\n  searchQuery.isEmpty ? prefix(1_000) : filtered\n}' },
+      { id: 'c4', type: 'secret', label: '秘钥', time: '17 分钟前', app: 'T', appColor: '#374151', pin: true, count: '40 字符',
+        mask: 'ghp_••••••••••••••••••••••••••••a9F2', note: 'UI 默认遮罩防旁窥 · 选中后 ⏎ 粘贴' },
+      { id: 'c5', type: 'image', label: '图片', time: '26 分钟前', app: 'P', appColor: '#6e56cf', pin: false, count: '412 KB',
+        imgLabel: 'PNG · 1280 × 720' },
+      { id: 'c6', type: 'text', label: '色值', time: '38 分钟前', app: 'F', appColor: '#059669', pin: false, count: '7 字符',
+        swatch: '#2B7CF6', body: '#2B7CF6\n卡头默认蓝色 · 对标 Paste 视觉锚点' },
+      { id: 'c7', type: 'link', label: '实用链接', time: '1 小时前', app: 'S', appColor: '#2563eb', pin: false, count: '34 字符',
+        body: 'https://ops.nnde.de/dispatch/' },
+      { id: 'c8', type: 'code', label: '历史迁入', time: '2026-08-19', app: 'O', appColor: '#0f766e', pin: false, count: '94 字符', old: true,
+        body: 'ssh -p 6522 admin@osg1 "systemctl status ops-dispatch"\n// 位于最近 1,000 条之外，全量搜索命中' }
+    ];
+
+    let items = DATA.map(x => ({ ...x }));
+    let mode = 'normal';
+    let cat = 'all';
+    let selectedId = 'c1';
+
+    const strip = document.getElementById('strip');
+    const searchInput = document.getElementById('searchInput');
+    const clearBtn = document.getElementById('clearBtn');
+    const scopePill = document.getElementById('scopePill');
+    const errorBanner = document.getElementById('errorBanner');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove('show'), 1400);
+    }
+
+    function escapeHtml(s) {
+      return (s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function getVisible() {
+      if (mode === 'empty') return [];
+      const q = searchInput.value.trim().toLowerCase();
+      return items.filter(it => {
+        if (!q && it.old) return false;
+        if (cat === 'pin' && !it.pin) return false;
+        if (cat === 'link' && it.type !== 'link') return false;
+        if (cat === 'secret' && it.type !== 'secret') return false;
+        if (cat === 'image' && it.type !== 'image') return false;
+        if (q) {
+          const hay = (it.label + ' ' + (it.body || '') + ' ' + (it.note || '')).toLowerCase();
+          return hay.includes(q);
+        }
+        return true;
+      });
+    }
+
+    function render() {
+      const q = searchInput.value.trim();
+      clearBtn.classList.toggle('visible', q.length > 0);
+      errorBanner.classList.toggle('visible', mode === 'error');
+
+      if (mode === 'loading') {
+        scopePill.textContent = '全量检索中…';
+        scopePill.classList.add('all');
+        strip.innerHTML = '<div class="card-skeleton"></div>'.repeat(5);
+        return;
+      }
+
+      const list = getVisible();
+      if (q) {
+        scopePill.textContent = `全量命中 · ${list.length}`;
+        scopePill.classList.add('all');
+      } else {
+        scopePill.textContent = '最近 1,000 / 40,000';
+        scopePill.classList.remove('all');
+      }
+
+      if (!list.length) {
+        strip.innerHTML = `<div class="empty-strip"><div>${q || mode === 'empty' ? '没有匹配的剪贴板卡片' : '当前分类暂无内容'}</div><button id="resetBtn">切回剪贴板</button></div>`;
+        document.getElementById('resetBtn').onclick = () => {
+          mode = 'normal'; cat = 'all'; searchInput.value = ''; syncControls(); render();
+        };
+        return;
+      }
+
+      if (!list.some(x => x.id === selectedId)) selectedId = list[0].id;
+      strip.innerHTML = '';
+      list.forEach((it, idx) => {
+        const el = document.createElement('article');
+        el.className = 'card' + (it.id === selectedId ? ' selected' : '');
+        let bodyHtml = '';
+        let bodyCls = 'card-body';
+        if (it.type === 'image') {
+          bodyHtml = `<div class="card-img">${escapeHtml(it.imgLabel)}</div>`;
+        } else if (it.type === 'secret') {
+          bodyCls += ' secret';
+          bodyHtml = `<div class="secret-mask">${escapeHtml(it.mask)}</div><div>${escapeHtml(it.note)}</div>`;
+        } else if (it.swatch) {
+          bodyHtml = `<div class="color-chip"><span class="color-box" style="background:${it.swatch}"></span><strong>${it.swatch}</strong></div>${escapeHtml(it.body)}`;
+        } else {
+          if (it.type === 'code') bodyCls += ' code';
+          bodyHtml = escapeHtml(it.body);
+        }
+        const key = idx < 9 ? `⌘${idx + 1}` : '';
+        el.innerHTML = `
+          <div class="card-hdr ${it.type}">
+            <div class="card-hdr-type">${it.pin ? '<span class="pin-flag"></span>' : ''}<span>${escapeHtml(it.label)}</span></div>
+            <div class="card-hdr-time">${escapeHtml(it.time)}</div>
+            <div class="app-badge" style="background:${it.appColor}">${escapeHtml(it.app)}</div>
+          </div>
+          <div class="${bodyCls}">${bodyHtml}</div>
+          <div class="card-foot">
+            <span>${escapeHtml(it.count)}</span>
+            ${key ? `<span class="kbd">${key}</span>` : ''}
+          </div>
+        `;
+        el.onclick = () => { selectedId = it.id; render(); };
+        el.ondblclick = () => showToast(`已粘贴：${it.label}`);
+        strip.appendChild(el);
+      });
+    }
+
+    function syncControls() {
+      document.querySelectorAll('.controls button[data-state]').forEach(b => b.classList.toggle('active', b.dataset.state === mode));
+      document.querySelectorAll('.tab[data-cat]').forEach(t => t.classList.toggle('active', t.dataset.cat === cat));
+    }
+
+    document.querySelectorAll('.controls button[data-state]').forEach(btn => {
+      btn.onclick = () => {
+        mode = btn.dataset.state;
+        if (mode === 'search') searchInput.value = '历史迁入';
+        else if (mode === 'empty') searchInput.value = 'zzz-not-found';
+        else if (mode === 'normal') searchInput.value = '';
+        syncControls();
+        render();
+      };
+    });
+
+    document.querySelectorAll('.tab[data-cat]').forEach(tab => {
+      tab.onclick = () => { cat = tab.dataset.cat; syncControls(); render(); };
+    });
+
+    searchInput.addEventListener('input', () => {
+      if (mode === 'empty' || mode === 'loading') mode = 'normal';
+      syncControls();
+      render();
+    });
+    clearBtn.onclick = () => { searchInput.value = ''; mode = 'normal'; syncControls(); render(); searchInput.focus(); };
+    document.getElementById('themeBtn').onclick = (e) => {
+      const html = document.documentElement;
+      const dark = html.getAttribute('data-theme') === 'dark';
+      html.setAttribute('data-theme', dark ? 'light' : 'dark');
+      e.target.textContent = dark ? '深色' : '浅色';
+    };
+    document.getElementById('retryBtn').onclick = () => { mode = 'normal'; syncControls(); render(); showToast('历史库已恢复可写'); };
+    document.getElementById('clearHistoryBtn').onclick = () => showToast('清空操作已加二次保护，未误删');
+
+    window.addEventListener('keydown', (e) => {
+      const list = getVisible();
+      if (!list.length) return;
+      const idx = list.findIndex(x => x.id === selectedId);
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        selectedId = list[(idx + 1) % list.length].id;
+        render();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        selectedId = list[(idx - 1 + list.length) % list.length].id;
+        render();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        const it = items.find(x => x.id === selectedId);
+        if (it) { it.pin = !it.pin; showToast(it.pin ? '已置顶' : '已取消置顶'); render(); }
+      } else if (e.key === 'Enter' && document.activeElement !== searchInput) {
+        showToast(`已粘贴：${list[idx].label}`);
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
