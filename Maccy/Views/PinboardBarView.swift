@@ -32,7 +32,10 @@ struct PinboardEditorTarget: Identifiable {
 /// tag. Pills filter the strip, accept cards dragged from the strip, and show
 /// a right-click menu to edit (rename + color), delete (tag only) or pick one
 /// of eight colors. Clicking the active tag again clears the tag filter and
-/// returns to 「全部」.
+/// returns to 「全部」. Tags can also be dragged to reorder (ISS-477 /
+/// T-1239): the order lives in `PinboardStore.boards`, the single source of
+/// truth shared with Settings, is persisted and written back to the external
+/// config file; dragging a history card onto a tag still tags the card.
 struct PinboardBarView: View {
   @Environment(AppState.self) private var appState
   @Environment(\.colorScheme) private var colorScheme
@@ -61,6 +64,7 @@ struct PinboardBarView: View {
       }
       addButton
     }
+    .animation(.easeInOut(duration: 0.16), value: store.boards.map(\.id))
     .excludeFromWindowMovableByBackground()
     .sheet(item: $editorTarget, onDismiss: {
       appState.isEditingItem = false
@@ -166,48 +170,62 @@ private struct PinboardPillView: View {
   let onDelete: () -> Void
   let onColorChange: (PinboardColor) -> Void
 
-  @State private var isDropTargeted = false
+  @State private var insertionEdge: TagReorderEdge?
+  @State private var isCardTargeted = false
+  @State private var pillSize: CGSize = .zero
 
   var body: some View {
-    Button(action: onSelect) {
-      HStack(spacing: 6) {
-        Circle()
-          .fill(DockPalette.color(board.color.hex))
-          .frame(width: 9, height: 9)
-        Text(verbatim: board.name)
-          .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(isActive ? DockPalette.fgPrimary(colorScheme) : DockPalette.fgSecondary(colorScheme))
-          .lineLimit(1)
-      }
-      .padding(.horizontal, 10)
-      .padding(.vertical, 4)
-      .background(
-        isActive ? DockPalette.pillActiveBackground(colorScheme) : DockPalette.pillBackground(colorScheme),
-        in: Capsule()
-      )
-      .overlay {
-        if isActive {
-          Capsule().strokeBorder(DockPalette.color(board.color.hex), lineWidth: 1.4)
-        }
-      }
-      .overlay {
-        if isDropTargeted {
-          Capsule().strokeBorder(DockPalette.color(board.color.hex), lineWidth: 1.5)
-        }
-      }
-      .scaleEffect(isActive ? 1.03 : 1)
-      .shadow(
-        color: isActive ? Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10) : .clear,
-        radius: 4,
-        y: 2
-      )
-      .animation(.spring(response: 0.24, dampingFraction: 0.84), value: isActive)
+    HStack(spacing: 6) {
+      Circle()
+        .fill(DockPalette.color(board.color.hex))
+        .frame(width: 9, height: 9)
+      Text(verbatim: board.name)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(isActive ? DockPalette.fgPrimary(colorScheme) : DockPalette.fgSecondary(colorScheme))
+        .lineLimit(1)
     }
-    .buttonStyle(.plain)
+    .padding(.horizontal, 10)
+    .padding(.vertical, 4)
+    .background(
+      isActive ? DockPalette.pillActiveBackground(colorScheme) : DockPalette.pillBackground(colorScheme),
+      in: Capsule()
+    )
+    .overlay {
+      if isActive {
+        Capsule().strokeBorder(DockPalette.color(board.color.hex), lineWidth: 1.4)
+      }
+    }
+    .overlay {
+      if isCardTargeted {
+        Capsule().strokeBorder(DockPalette.color(board.color.hex), lineWidth: 1.5)
+      }
+    }
+    .overlay(alignment: .leading) { insertionBar(.before) }
+    .overlay(alignment: .trailing) { insertionBar(.after) }
+    .scaleEffect(isActive || isCardTargeted ? 1.03 : 1)
+    .shadow(
+      color: isActive ? Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10) : .clear,
+      radius: 4,
+      y: 2
+    )
+    .animation(.spring(response: 0.24, dampingFraction: 0.84), value: isActive)
+    .animation(.easeInOut(duration: 0.12), value: isCardTargeted)
+    .animation(.easeInOut(duration: 0.1), value: insertionEdge)
+    .contentShape(Capsule())
     .help(Text(verbatim: "\(board.name) · \(board.itemIDs.count)"))
-    .scaleEffect(isDropTargeted ? 1.03 : 1)
     .accessibilityAddTraits(isActive ? .isSelected : [])
     .accessibilityIdentifier("pinboard-pill-\(board.id)")
+    // Same tap + VoiceOver activation as before (was a plain Button); a
+    // tap gesture instead of a Button lets .onDrag start the reorder drag.
+    .buttonAction(onSelect)
+    .onGeometryChange(for: CGSize.self) { proxy in
+      proxy.size
+    } action: { size in
+      pillSize = size
+    }
+    .onDrag {
+      TagReorderDrag.provider(group: .pinboard, id: board.id)
+    }
     .excludeFromWindowMovableByBackground()
     .background(
       PinboardPillMenuTarget(
@@ -217,36 +235,28 @@ private struct PinboardPillView: View {
         onColorChange: onColorChange
       )
     )
-    .onDrop(of: [HistoryCardDrag.fingerprintType], isTargeted: $isDropTargeted) { providers in
-      handleDrop(providers)
-    }
+    .onDrop(
+      of: [TagReorderDrag.pinboardType, HistoryCardDrag.fingerprintType],
+      delegate: TagReorderDropDelegate(
+        group: .pinboard,
+        targetID: board.id,
+        axis: .horizontal,
+        size: pillSize,
+        insertionEdge: $insertionEdge,
+        isCardTargeted: $isCardTargeted,
+        acceptsCards: true
+      )
+    )
   }
 
-  /// A card dragged from the strip carries its pinboard fingerprint plus its
-  /// metadata anchor; dropping it on a pill tags the card.
-  private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-    let typeIdentifier = HistoryCardDrag.fingerprintType.identifier
-    guard let provider = providers.first(where: {
-      $0.hasItemConformingToTypeIdentifier(typeIdentifier)
-    }) else {
-      return false
-    }
-    let boardID = board.id
-    provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
-      guard let data,
-            let raw = String(data: data, encoding: .utf8),
-            let payload = HistoryCardDrag.parsePayload(raw) else {
-        return
-      }
-      Task { @MainActor in
-        PinboardStore.shared.assign(
-          fingerprint: payload.fingerprint,
-          anchor: payload.anchor,
-          toBoard: boardID
-        )
-      }
-    }
-    return true
+  /// Insertion indicator shown on the edge the dragged tag would land on.
+  private func insertionBar(_ edge: TagReorderEdge) -> some View {
+    RoundedRectangle(cornerRadius: 1.5)
+      .fill(DockPalette.accent(colorScheme))
+      .frame(width: 2.5, height: 18)
+      .offset(x: edge == .before ? -2 : 2)
+      .opacity(insertionEdge == edge ? 1 : 0)
+      .allowsHitTesting(false)
   }
 }
 

@@ -408,19 +408,26 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
   var secretMinLength: Int
   var secretMinEntropy: Double
   var rules: [ClassificationRule]
+  /// Display order of every built-in category (including hidden ones), keyed
+  /// by `CardCategory.rawValue`. Shared by the header pill bar and Settings
+  /// (ISS-477 / T-1239); hidden categories keep their slot so turning one
+  /// back on restores its position.
+  var categoryOrder: [String]
 
   init(
     enabledCategories: [String] = SmartCategorySettings.defaultEnabledCategories,
     customNames: [String: String] = [:],
     secretMinLength: Int = SmartCategorySettings.defaultSecretMinLength,
     secretMinEntropy: Double = SmartCategorySettings.defaultSecretMinEntropy,
-    rules: [ClassificationRule] = []
+    rules: [ClassificationRule] = [],
+    categoryOrder: [String] = SmartCategorySettings.defaultCategoryOrder
   ) {
     self.enabledCategories = enabledCategories
     self.customNames = customNames
     self.secretMinLength = secretMinLength
     self.secretMinEntropy = secretMinEntropy
     self.rules = rules
+    self.categoryOrder = categoryOrder
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -429,6 +436,7 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
     case secretMinLength
     case secretMinEntropy
     case rules
+    case categoryOrder
   }
 
   init(from decoder: Decoder) throws {
@@ -441,17 +449,49 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
     secretMinEntropy = try container.decodeIfPresent(Double.self, forKey: .secretMinEntropy)
       ?? Self.defaultSecretMinEntropy
     rules = try container.decodeIfPresent([ClassificationRule].self, forKey: .rules) ?? []
+    categoryOrder = try container.decodeIfPresent([String].self, forKey: .categoryOrder)
+      ?? Self.defaultCategoryOrder
   }
 
   static let `default` = SmartCategorySettings()
 
+  /// Default display order: `.all` first, then the remaining built-in
+  /// categories in their declaration order.
+  static let defaultCategoryOrder: [String] = CardCategory.allCases.map(\.rawValue)
+
   func normalized() -> SmartCategorySettings {
     var copy = self
-    copy.enabledCategories = Self.orderedCategories(enabledCategories)
+    copy.categoryOrder = Self.normalizedCategoryOrder(categoryOrder)
+    copy.enabledCategories = Self.orderedEnabledCategories(
+      enabledCategories, order: copy.categoryOrder
+    )
     copy.customNames = Self.normalizedNames(customNames)
     copy.secretMinLength = min(max(copy.secretMinLength, 8), 128)
     copy.secretMinEntropy = min(max(copy.secretMinEntropy, 0), 8)
     return copy
+  }
+
+  /// Keeps every known built-in category once, in the given order, then
+  /// appends any missing ones in default order so upgrades never lose a pill
+  /// and unknown raw values are dropped.
+  static func normalizedCategoryOrder(_ rawValues: [String]) -> [String] {
+    var seen = Set<String>()
+    var result: [String] = []
+    for raw in rawValues where CardCategory(rawValue: raw) != nil && !seen.contains(raw) {
+      seen.insert(raw)
+      result.append(raw)
+    }
+    for raw in defaultCategoryOrder where !seen.contains(raw) {
+      result.append(raw)
+    }
+    return result
+  }
+
+  /// Persisted enabled subset (`.all` excluded) kept in the shared display
+  /// order.
+  private static func orderedEnabledCategories(_ enabled: [String], order: [String]) -> [String] {
+    let wanted = Set(enabled)
+    return order.filter { $0 != CardCategory.all.rawValue && wanted.contains($0) }
   }
 
   /// Trims renamed titles, drops blanks and unknown category keys, and
@@ -476,13 +516,6 @@ nonisolated struct SmartCategorySettings: Codable, Equatable, Sendable, Defaults
       return custom
     }
     return category.localizedTitle
-  }
-
-  private static func orderedCategories(_ rawValues: [String]) -> [String] {
-    let wanted = Set(rawValues)
-    return CardCategory.allCases
-      .filter { $0 != .all && wanted.contains($0.rawValue) }
-      .map(\.rawValue)
   }
 
   /// Whether a stored item belongs to a built-in category, taking enabled
@@ -540,32 +573,61 @@ final class SmartCategoryStore {
     return settings.enabledCategories.contains(category.rawValue)
   }
 
-  /// `.all` is always first and cannot be hidden; the rest follow the
-  /// `CardCategory` case order with disabled categories filtered out.
+  /// Built-in category pills in the persisted display order; hidden
+  /// categories are filtered out and `.all` is always present.
   var enabledCategories: [CardCategory] {
-    [CardCategory.all] + CardCategory.allCases.filter {
-      $0 != .all && isCategoryEnabled($0)
-    }
+    orderedCategories.filter { $0 == .all || isCategoryEnabled($0) }
+  }
+
+  /// Every built-in category in the persisted display order, including ones
+  /// hidden from the header. Settings lists this so hidden rows keep their
+  /// slot when turned back on.
+  var orderedCategories: [CardCategory] {
+    settings.categoryOrder.compactMap { CardCategory(rawValue: $0) }
+  }
+
+  /// Moves a built-in category to sit directly before or after another one in
+  /// the shared display order (header pill drag and Settings drag alike).
+  /// `.all` can be moved like any other pill; unknown ids are ignored.
+  func moveCategory(id: String, relativeTo targetID: String, after: Bool) {
+    guard id != targetID,
+          let from = settings.categoryOrder.firstIndex(of: id),
+          settings.categoryOrder.contains(targetID) else { return }
+    var order = settings.categoryOrder
+    let moved = order.remove(at: from)
+    guard let targetIndex = order.firstIndex(of: targetID) else { return }
+    order.insert(moved, at: after ? targetIndex + 1 : targetIndex)
+    guard order != settings.categoryOrder else { return }
+    settings.categoryOrder = order
+    persist()
+  }
+
+  /// Same reorder in SwiftUI `ForEach.onMove` form over the full
+  /// `orderedCategories` list (list reorder and tests).
+  func moveCategories(from source: IndexSet, to destination: Int) {
+    var order = settings.categoryOrder
+    order.moveElements(from: source, to: destination)
+    guard order != settings.categoryOrder else { return }
+    settings.categoryOrder = order
+    persist()
   }
 
   func setCategoryEnabled(_ category: CardCategory, _ enabled: Bool) {
     guard category != .all else {
       return
     }
-    var list = settings.enabledCategories
+    var wanted = Set(settings.enabledCategories)
     if enabled {
-      if !list.contains(category.rawValue) {
-        list.append(category.rawValue)
-      }
+      wanted.insert(category.rawValue)
     } else {
-      list.removeAll { $0 == category.rawValue }
+      wanted.remove(category.rawValue)
       if CardStripState.shared.category == category {
         CardStripState.shared.category = .all
       }
     }
-    settings.enabledCategories = CardCategory.allCases
-      .filter { $0 != .all && list.contains($0.rawValue) }
-      .map(\.rawValue)
+    settings.enabledCategories = settings.categoryOrder.filter {
+      $0 != CardCategory.all.rawValue && wanted.contains($0)
+    }
     persist()
   }
 
@@ -595,13 +657,14 @@ final class SmartCategoryStore {
     persist()
   }
 
-  /// Restores the built-in category toggles and secret thresholds. User
-  /// custom rules are left untouched.
+  /// Restores the built-in category toggles, order and secret thresholds.
+  /// User custom rules are left untouched.
   func resetDefaultCategorySettings() {
     settings.enabledCategories = SmartCategorySettings.defaultEnabledCategories
     settings.customNames = [:]
     settings.secretMinLength = SmartCategorySettings.defaultSecretMinLength
     settings.secretMinEntropy = SmartCategorySettings.defaultSecretMinEntropy
+    settings.categoryOrder = SmartCategorySettings.defaultCategoryOrder
     persist()
   }
 

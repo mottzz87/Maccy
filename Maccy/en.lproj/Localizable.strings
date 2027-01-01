@@ -152,3 +152,9 @@
 "header_more_actions" = "More actions";
 "category_settings_rename_label" = "Category name";
 "category_settings_rename_help" = "Rename this default category. Clear the field to restore the default name.";
+
+"tag_reorder_hint" = "Drag the handle to reorder. The header bar and this list share the same order.";
+"tag_reorder_handle_help" = "Drag to reorder";
+"pinboard_settings_title" = "Custom Tag Order";
+"pinboard_settings_empty" = "No custom tags yet. Create one with + in the header tag bar.";
+"pinboard_settings_footnote" = "Drag a tag to reorder. The header tag bar uses the same order; it is saved and written to the external config file.";

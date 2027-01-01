@@ -270,6 +270,79 @@ struct SmartCategoryTests {
     store.resetDefaultCategorySettings()
     #expect(store.settings.customNames.isEmpty)
   }
+
+  // MARK: - T-1239 tag drag reorder
+
+  @Test("Category order normalizes, persists, survives hidden categories and reset restores default")
+  func categoryOrdering() {
+    let saved = Defaults[.smartCategorySettings]
+    defer {
+      Defaults[.smartCategorySettings] = saved
+      SmartCategoryStore.shared.reloadFromDefaults()
+    }
+    Defaults[.smartCategorySettings] = SmartCategorySettings()
+
+    // Normalization: keeps known categories once in the given order, drops
+    // unknown raw values and appends missing built-ins in default order.
+    let normalized = SmartCategorySettings(
+      categoryOrder: ["links", "bogus", "links", "all"]
+    ).normalized()
+    #expect(Array(normalized.categoryOrder.prefix(3)) == ["links", "all", "images"])
+    #expect(Set(normalized.categoryOrder) == Set(SmartCategorySettings.defaultCategoryOrder))
+    #expect(normalized.enabledCategories.first == CardCategory.links.rawValue)
+
+    // Old JSON without categoryOrder decodes to the default order.
+    let legacy = try? JSONDecoder().decode(
+      SmartCategorySettings.self,
+      from: Data("{\"enabledCategories\":[\"secrets\"]}".utf8)
+    )
+    #expect(legacy?.categoryOrder == SmartCategorySettings.defaultCategoryOrder)
+    #expect(legacy?.enabledCategories == [CardCategory.secrets.rawValue])
+
+    let store = SmartCategoryStore(settings: SmartCategorySettings())
+    #expect(store.orderedCategories == CardCategory.allCases)
+    #expect(store.enabledCategories == CardCategory.allCases)
+
+    // Drag .links onto the left half of .images: before images.
+    store.moveCategory(id: CardCategory.links.rawValue, relativeTo: CardCategory.images.rawValue, after: false)
+    #expect(Array(store.orderedCategories.prefix(3)) == [.all, .links, .images])
+    #expect(Array(store.enabledCategories.prefix(3)) == [.all, .links, .images])
+
+    // Drag .pinned onto the right half of .images: after images.
+    store.moveCategory(id: CardCategory.pinned.rawValue, relativeTo: CardCategory.images.rawValue, after: true)
+    #expect(Array(store.orderedCategories.prefix(5)) == [.all, .links, .images, .pinned, .video])
+
+    // Hidden categories keep their slot in the full order and come back at
+    // the same place (filtering does not reshuffle the pills).
+    store.setCategoryEnabled(.video, false)
+    #expect(!store.enabledCategories.contains(.video))
+    #expect(store.orderedCategories.contains(.video))
+    store.setCategoryEnabled(.video, true)
+    #expect(Array(store.enabledCategories.prefix(5)) == [.all, .links, .images, .pinned, .video])
+
+    // Self-drop and unknown ids are no-ops.
+    let before = store.settings.categoryOrder
+    store.moveCategory(id: CardCategory.links.rawValue, relativeTo: CardCategory.links.rawValue, after: true)
+    store.moveCategory(id: "missing", relativeTo: CardCategory.links.rawValue, after: false)
+    store.moveCategory(id: CardCategory.links.rawValue, relativeTo: "missing", after: false)
+    #expect(store.settings.categoryOrder == before)
+
+    // Persisted: a fresh store reads the same order back after a restart.
+    let reloaded = SmartCategoryStore()
+    #expect(reloaded.settings.categoryOrder == store.settings.categoryOrder)
+    #expect(Array(reloaded.enabledCategories.prefix(5)) == [.all, .links, .images, .pinned, .video])
+
+    // IndexSet form (ForEach.onMove): move the last pill to the front.
+    store.moveCategories(from: IndexSet(integer: store.orderedCategories.count - 1), to: 0)
+    #expect(store.orderedCategories.first == .secrets)
+    #expect(SmartCategoryStore().orderedCategories.first == .secrets)
+
+    // Restore Defaults puts the pill order back to the default.
+    store.resetDefaultCategorySettings()
+    #expect(store.settings.categoryOrder == SmartCategorySettings.defaultCategoryOrder)
+    #expect(store.orderedCategories == CardCategory.allCases)
+    #expect(store.enabledCategories == CardCategory.allCases)
+  }
 }
 
 // MARK: - History / store integration (serialized with SharedStateTests)

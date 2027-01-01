@@ -235,3 +235,59 @@ struct PinboardIndexTests {
     #expect(store.boards(forFingerprint: "fp-1").isEmpty)
   }
 }
+
+@MainActor
+struct PinboardOrderTests {
+  @Test("Tag reorder moves relative to target and persists without losing members or anchors")
+  func reorderTags() {
+    let saved = Defaults[.pinboards]
+    defer { Defaults[.pinboards] = saved }
+    Defaults[.pinboards] = PinboardData()
+    let store = PinboardStore()
+
+    let a = store.addBoard(name: "A", color: .red)!
+    let b = store.addBoard(name: "B", color: .blue)!
+    let c = store.addBoard(name: "C", color: .green)!
+    store.assign(fingerprint: "fp-a", anchor: "111", toBoard: a.id)
+    #expect(store.boards.map(\.name) == ["A", "B", "C"])
+
+    // Drag C onto the left half of A: before A.
+    store.moveBoard(id: c.id, relativeTo: a.id, after: false)
+    #expect(store.boards.map(\.name) == ["C", "A", "B"])
+
+    // Drag A onto the right half of B: after B (to the end).
+    store.moveBoard(id: a.id, relativeTo: b.id, after: true)
+    #expect(store.boards.map(\.name) == ["C", "B", "A"])
+
+    // Drag A onto the left half of C: to the front.
+    store.moveBoard(id: a.id, relativeTo: c.id, after: false)
+    #expect(store.boards.map(\.name) == ["A", "C", "B"])
+
+    // Self-drop and unknown ids are no-ops.
+    store.moveBoard(id: b.id, relativeTo: b.id, after: true)
+    store.moveBoard(id: "missing", relativeTo: a.id, after: false)
+    store.moveBoard(id: c.id, relativeTo: "missing", after: true)
+    #expect(store.boards.map(\.name) == ["A", "C", "B"])
+
+    // Tag membership, anchors and colors stay attached to each tag.
+    #expect(store.board(withID: a.id)?.itemIDs == ["fp-a"])
+    #expect(store.anchorMap(forBoard: a.id) == ["fp-a": "111"])
+    #expect(store.board(withID: a.id)?.color == .red)
+    #expect(store.board(withID: c.id)?.color == .green)
+    #expect(store.boards(forFingerprint: "fp-a").map(\.name) == ["A"])
+
+    // Persisted: a fresh store reads the same order after a restart.
+    #expect(PinboardStore().boards.map(\.name) == ["A", "C", "B"])
+
+    // IndexSet form (ForEach.onMove): move the last tag to the front.
+    store.moveBoards(from: IndexSet(integer: 2), to: 0)
+    #expect(store.boards.map(\.name) == ["B", "A", "C"])
+    #expect(PinboardStore().boards.map(\.name) == ["B", "A", "C"])
+
+    // Adding a new tag appends it to the end of the persisted order.
+    let d = store.addBoard(name: "D", color: .purple)!
+    #expect(store.boards.map(\.name) == ["B", "A", "C", "D"])
+    #expect(PinboardStore().board(withID: d.id)?.name == "D")
+    #expect(store.boards(forFingerprint: "fp-a").map(\.name) == ["A"])
+  }
+}
