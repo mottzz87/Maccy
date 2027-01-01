@@ -82,6 +82,7 @@
 		DA19691C2C3F3EAC00258481 /* Collection+Surrounding.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA19691B2C3F3EAC00258481 /* Collection+Surrounding.swift */; };
 		DA19691F2C3F5F0600258481 /* KeyHandlingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA19691E2C3F5F0600258481 /* KeyHandlingView.swift */; };
 		A1162000000000000000B001 /* KeyboardFlowTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1162000000000000000F001 /* KeyboardFlowTap.swift */; };
+		A1170000000000000000B001 /* VideoThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1170000000000000000F001 /* VideoThumbnailCache.swift */; };
 		DA1969212C3F6C6800258481 /* HistoryItemAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1969202C3F6C6800258481 /* HistoryItemAction.swift */; };
 		DA1135022E00000100000001 /* HistoryRetention.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1135012E00000100000001 /* HistoryRetention.swift */; };
 		DA1EDE432045B35300479723 /* HistoryDecoratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1EDE422045B35300479723 /* HistoryDecoratorTests.swift */; };
@@ -332,6 +333,7 @@
 		DA19691B2C3F3EAC00258481 /* Collection+Surrounding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Collection+Surrounding.swift"; sourceTree = "<group>"; };
 		DA19691E2C3F5F0600258481 /* KeyHandlingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyHandlingView.swift; sourceTree = "<group>"; };
 		A1162000000000000000F001 /* KeyboardFlowTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardFlowTap.swift; sourceTree = "<group>"; };
+		A1170000000000000000F001 /* VideoThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoThumbnailCache.swift; sourceTree = "<group>"; };
 		DA1969202C3F6C6800258481 /* HistoryItemAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryItemAction.swift; sourceTree = "<group>"; };
 		DA1135012E00000100000001 /* HistoryRetention.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryRetention.swift; sourceTree = "<group>"; };
 		DA1EDE422045B35300479723 /* HistoryDecoratorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryDecoratorTests.swift; sourceTree = "<group>"; };
@@ -779,6 +781,7 @@
 				A1140000000000000000F002 /* PinboardBarView.swift */,
 				A1140000000000000000F003 /* HistoryCardDrag.swift */,
 				A1139000000000000000F001 /* CardStripScrollWheelMonitor.swift */,
+				A1170000000000000000F001 /* VideoThumbnailCache.swift */,
 				2F0EC7882E7743D9003E2EA9 /* HoverSelectionModifier.swift */,
 				DA19690D2C3EEFA900258481 /* KeyboardShortcutView.swift */,
 				DA19691E2C3F5F0600258481 /* KeyHandlingView.swift */,
@@ -1210,6 +1213,7 @@
 				A1140000000000000000B002 /* PinboardBarView.swift in Sources */,
 				A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */,
 				A1139000000000000000B001 /* CardStripScrollWheelMonitor.swift in Sources */,
+				A1170000000000000000B001 /* VideoThumbnailCache.swift in Sources */,
 				2F578C422EFFE8920088B759 /* SlideoutContentView.swift in Sources */,
 				2F578C432EFFE8920088B759 /* SlideoutView.swift in Sources */,
 				DAB082962A2B7B850053E463 /* AppStoreReview.swift in Sources */,

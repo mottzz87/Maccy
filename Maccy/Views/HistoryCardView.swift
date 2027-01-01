@@ -501,6 +501,7 @@ struct HistoryCardView: View {
   @Default(.showHexColorSwatch) private var showHexColorSwatch
 
   @State private var isHovering = false
+  @State private var videoThumbnail: NSImage?
   @State private var pinboardStore = PinboardStore.shared
   @State private var stripState = CardStripState.shared
   @State private var showTagPopover = false
@@ -994,11 +995,116 @@ struct HistoryCardView: View {
     return item.title
   }
 
-  /// Video cards never store video bytes: they show a play/film badge and the
-  /// file name, and copy/drag through the existing `.fileURL` path so they can
-  /// be pasted straight into Finder, players, chat apps or browsers.
+  /// File URL used to extract the video poster frame (prefers the first movie
+  /// URL; falls back to the first file URL of the card).
+  private var videoURL: URL? {
+    let urls = item.item.fileURLs
+    return urls.first(where: { VideoFileDetector.isVideo(url: $0) }) ?? urls.first
+  }
+
+  private var videoFileExtension: String? {
+    guard let ext = videoURL?.pathExtension, !ext.isEmpty else {
+      return nil
+    }
+    return ext
+  }
+
+  /// Video cards never store video bytes: they show a cached poster frame
+  /// (extracted on demand while the card is visible) with a centered play
+  /// badge, the file extension in the top-right corner and the file name along
+  /// the bottom. When the file was moved / deleted or decoding fails, the card
+  /// smoothly falls back to the static play/film placeholder.
   @ViewBuilder
   private var videoBody: some View {
+    Group {
+      if let thumbnail = videoThumbnail {
+        videoThumbnailBody(thumbnail)
+      } else {
+        videoFallbackBody
+      }
+    }
+    .task(id: videoURL) {
+      await loadVideoThumbnail()
+    }
+  }
+
+  @MainActor
+  private func loadVideoThumbnail() async {
+    guard let url = videoURL else {
+      videoThumbnail = nil
+      return
+    }
+    let image = await VideoThumbnailCache.shared.thumbnail(for: url)
+    guard !Task.isCancelled else { return }
+    videoThumbnail = image
+  }
+
+  private func videoThumbnailBody(_ thumbnail: NSImage) -> some View {
+    ZStack {
+      Image(nsImage: thumbnail)
+        .resizable()
+        .aspectRatio(contentMode: .fill)
+        .frame(width: Popup.cardWidth, height: Popup.cardBodyHeight)
+        .clipped()
+
+      LinearGradient(
+        colors: [
+          Color.black.opacity(0.0),
+          Color.black.opacity(0.16),
+          Color.black.opacity(0.64)
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+      )
+
+      Image(systemName: "play.circle.fill")
+        .font(.system(size: 38, weight: .semibold))
+        .symbolRenderingMode(.hierarchical)
+        .foregroundStyle(.white.opacity(0.95))
+        .shadow(color: .black.opacity(0.36), radius: 6, y: 2)
+        .accessibilityHidden(true)
+
+      VStack(spacing: 0) {
+        HStack {
+          Spacer(minLength: 0)
+          if let videoFileExtension {
+            Text(verbatim: videoFileExtension.uppercased())
+              .font(.system(size: 9.5, weight: .bold))
+              .foregroundStyle(.white)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2.5)
+              .background(Color.black.opacity(0.55), in: Capsule())
+              .overlay(
+                Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+              )
+          }
+        }
+
+        Spacer(minLength: 0)
+
+        HStack(spacing: 5) {
+          Image(systemName: "film")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.9))
+            .accessibilityHidden(true)
+          Text(verbatim: videoDisplayName)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+          Spacer(minLength: 0)
+        }
+      }
+      .padding(.horizontal, 10)
+      .padding(.top, 8)
+      .padding(.bottom, 8)
+    }
+    .frame(width: Popup.cardWidth, height: Popup.cardBodyHeight)
+    .clipped()
+  }
+
+  private var videoFallbackBody: some View {
     VStack(spacing: 8) {
       Image(systemName: "play.rectangle.fill")
         .font(.system(size: 32, weight: .medium))
