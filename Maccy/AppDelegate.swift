@@ -104,6 +104,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ aNotification: Notification) {
     migrateUserDefaults()
+    ExternalConfig.shared.start()
     disableUnusedGlobalHotkeys()
 
     AutoPasteLog.logger.notice(

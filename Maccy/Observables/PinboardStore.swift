@@ -367,6 +367,12 @@ final class PinboardStore {
 
   // MARK: - Persistence
 
+  /// Re-read boards after an external config edit (ISS-476 / T-1237).
+  func reloadFromDefaults() {
+    boards = Defaults[.pinboards].boards
+    rebuildIndexes()
+  }
+
   private func persist() {
     rebuildIndexes()
     Defaults[.pinboards] = PinboardData(boards: boards)

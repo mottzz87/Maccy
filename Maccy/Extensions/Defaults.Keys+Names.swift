@@ -86,6 +86,8 @@ nonisolated extension Defaults.Keys {
   // browsing (default 500; range 20...100_000). Search still covers the full
   // history (ISS-438 / T-1141).
   static let maxDisplayedItems = Key<Int>("maxDisplayedItems", default: 500, suite: preferencesSuite)
+  // Search materialization cap (ISS-476 / T-1237), external-config editable.
+  static let searchResultLimit = Key<Int>("searchResultLimit", default: 300, suite: preferencesSuite)
   // Default is unlimited so upgrading never deletes existing history;
   // the count cap above still applies.
   static let historyRetention = Key<HistoryRetention>(

@@ -163,3 +163,11 @@ defaults write org.p0deje.Maccy showFooter 1
 ## 许可证
 
 [MIT](./LICENSE) —— 原始作品 © Alexey Rodionov，fork 修改 © mottzz87。
+
+## 外部配置文件
+
+基础参数可通过外部文件配置：`~/Library/Application Support/Maccy/config.jsonc`
+（JSONC，支持注释）。首次启动自动生成带全参数注释的基础配置；改完保存即热重载
+生效，无需重启，在设置页改动也会同步回写。覆盖历史容量、展示条数、搜索上限、
+快捷键、默认分类、标签等。示例见 [config.example.jsonc](./config.example.jsonc)，
+设置 → 高级 里可打开 / 导入 / 导出。
