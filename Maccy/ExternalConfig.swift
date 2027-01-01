@@ -19,7 +19,10 @@ import os
 final class ExternalConfig {
   static let shared = ExternalConfig()
 
-  private let logger = Logger(label: "org.p0deje.Maccy.externalConfig")
+  // os.Logger (same convention as StartupLog/SearchPerfLog); swift-log's
+  // `Logger(label:)` is not available in this target (T-1237 merged with a
+  // compile error that broke master CI, fixed here in T-1239).
+  private let logger = Logger(subsystem: "org.p0deje.Maccy", category: "ExternalConfig")
 
   /// `~/Library/Application Support/Maccy/config.jsonc`
   nonisolated static var fileURL: URL {
