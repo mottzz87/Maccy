@@ -4,6 +4,7 @@ import SwiftUI
 struct HeaderView: View {
   @State private var appState = AppState.shared
   @State private var stripState = CardStripState.shared
+  @State private var pinboardStore = PinboardStore.shared
 
   @FocusState.Binding var searchFocused: Bool
   @Default(.maxDisplayedItems) private var maxDisplayedItems
@@ -17,16 +18,19 @@ struct HeaderView: View {
   }()
 
   var body: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: 6) {
       if let error = stripState.storageError {
         errorBanner(error)
       }
 
-      // ISS-453 / T-1162 (owner's layout correction): a single row —
-      // [search] [tag pills … +] [scope] [actions]. The tags sit immediately
-      // to the right of the search field and the + button directly follows the
-      // last tag; there is no 「全部」 pill anywhere — clicking the selected
-      // tag again goes back to the whole clipboard.
+      // Single unified header row (owner's layout request):
+      // [search] → [default categories] │ [custom tags] [+] → [scope] [actions].
+      // Default categories always come first; a hairline divider separates
+      // them from custom tags only when at least one custom tag exists. The
+      // middle region scrolls horizontally (trackpad swipe or mouse wheel,
+      // driven by CardStripScrollWheelMonitor) so it never widens the panel.
+      // The old second category row is gone, giving its height back to the
+      // card strip.
       HStack(spacing: 10) {
         DockSearchField(
           searchFocused: $searchFocused,
@@ -34,7 +38,26 @@ struct HeaderView: View {
         )
         .frame(width: 260)
 
-        PinboardBarView()
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
+            CategoryBarView()
+
+            if !pinboardStore.boards.isEmpty {
+              Rectangle()
+                .fill(DockPalette.fgMuted(colorScheme).opacity(0.28))
+                .frame(width: 1, height: 16)
+                .padding(.horizontal, 2)
+                .accessibilityHidden(true)
+            }
+
+            PinboardBarView()
+          }
+          .padding(.vertical, 2)
+          .padding(.trailing, 4)
+        }
+        .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28, alignment: .leading)
+        .clipped()
+        .excludeFromWindowMovableByBackground()
 
         scopePill
 
@@ -42,9 +65,9 @@ struct HeaderView: View {
       }
       .frame(height: 32)
     }
-    .padding(.top, 12)
+    .padding(.top, 10)
     .padding(.horizontal, 18)
-    .padding(.bottom, 8)
+    .padding(.bottom, 6)
     .background(.clear)
     .opacity(appState.searchVisible ? 1 : 0)
     .accessibilityHidden(!appState.searchVisible)
@@ -53,12 +76,9 @@ struct HeaderView: View {
   }
 
   private var scopePill: some View {
-    let searching = stripState.isSearching
     let searchActive = !appState.history.searchQuery.isEmpty
     let text: String
-    if searching {
-      text = NSLocalizedString("card_scope_searching", comment: "")
-    } else if searchActive {
+    if searchActive {
       text = String(
         format: NSLocalizedString("card_scope_matches_format", comment: ""),
         stripState.visibleCount
@@ -77,7 +97,7 @@ struct HeaderView: View {
         totalText
       )
     }
-    let highlighted = searching || searchActive
+    let highlighted = searchActive
     return Text(verbatim: text)
       .font(.system(size: 11, weight: .medium))
       .monospacedDigit()
@@ -93,47 +113,37 @@ struct HeaderView: View {
       )
   }
 
+  /// Single overflow (···) menu: Settings and Quit live inside it, so the
+  /// header's top-right corner stays one quiet icon (T-1224).
   private var headerActions: some View {
-    HStack(spacing: 6) {
-      headerActionButton(
-        systemName: "gearshape",
-        tooltip: Text("preferences"),
-        label: Text("preferences"),
-        identifier: "open-settings"
-      ) {
+    Menu {
+      Button {
         appState.openPreferences()
+      } label: {
+        Label("preferences", systemImage: "gearshape")
       }
+      .accessibilityIdentifier("open-settings")
 
-      headerActionButton(
-        systemName: "power",
-        tooltip: Text("quit_tooltip"),
-        label: Text("quit"),
-        identifier: "quit-app"
-      ) {
+      Button(role: .destructive) {
         appState.quit()
+      } label: {
+        Label("quit", systemImage: "power")
       }
-    }
-  }
-
-  private func headerActionButton(
-    systemName: String,
-    tooltip: Text,
-    label: Text,
-    identifier: String,
-    action: @escaping @MainActor () -> Void
-  ) -> some View {
-    Button(action: action) {
-      Image(systemName: systemName)
-        .font(.system(size: 12.5, weight: .medium))
+      .accessibilityIdentifier("quit-app")
+    } label: {
+      Image(systemName: "ellipsis")
+        .font(.system(size: 12.5, weight: .semibold))
         .foregroundStyle(DockPalette.fgSecondary(colorScheme))
         .frame(width: 28, height: 28)
         .background(DockPalette.pillBackground(colorScheme), in: Circle())
         .contentShape(Circle())
     }
-    .buttonStyle(.plain)
-    .help(tooltip)
-    .accessibilityLabel(label)
-    .accessibilityIdentifier(identifier)
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help(Text("header_more_actions"))
+    .accessibilityLabel(Text("header_more_actions"))
+    .accessibilityIdentifier("header-more-actions")
   }
 
   private func errorBanner(_ message: String) -> some View {

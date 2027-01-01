@@ -1,11 +1,6 @@
 import Defaults
 import SwiftUI
 
-private struct StripTaskID: Hashable {
-  var signature: CardListSignature
-  var searching: Bool
-}
-
 struct HistoryListView: View {
   @Binding var searchQuery: String
   @FocusState.Binding var searchFocused: Bool
@@ -19,6 +14,7 @@ struct HistoryListView: View {
   @State private var stripState = CardStripState.shared
   @State private var filterCache = CardFilterCache()
   @State private var pinboardStore = PinboardStore.shared
+  @State private var smartStore = SmartCategoryStore.shared
   @Default(.maxDisplayedItems) private var maxDisplayedItems
 
   private var pinnedItems: [HistoryItemDecorator] {
@@ -43,6 +39,7 @@ struct HistoryListView: View {
       pinboardAnchors: pinboardAnchors,
       query: searchQuery,
       indexGeneration: indexGeneration,
+      categoryGeneration: smartStore.generation,
       pinned: pinned,
       unpinned: unpinned
     )
@@ -65,17 +62,14 @@ struct HistoryListView: View {
       }
       return CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
     }
-    let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
     let pinboardKey = activeBoard.map { "\($0.id):\($0.itemIDs.joined(separator: ","))" } ?? ""
-    let windowKey = "\(stripState.category.rawValue)|\(pinboardKey)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)"
+    let windowKey = "\(stripState.category.rawValue)|\(pinboardKey)|\(searchQuery)|\(appState.history.loadGeneration)|\(maxDisplayedItems)|\(smartStore.generation)"
     let renderedItems = Array(items.prefix(min(stripState.renderedCount, items.count)))
 
     ScrollView(.horizontal, showsIndicators: false) {
       ScrollViewReader { proxy in
         Group {
-          if stripState.isSearching {
-            skeletonRow
-          } else if items.isEmpty {
+          if items.isEmpty {
             emptyState
           } else {
             LazyHStack(alignment: .bottom, spacing: Popup.cardSpacing) {
@@ -93,7 +87,7 @@ struct HistoryListView: View {
           }
         }
         .frame(maxWidth: .infinity)
-        // Pin every state (card row, skeleton row, empty / no-match) to the same
+        // Pin every state (card row, empty / no-match) to the same
         // card-strip height so the dock never collapses when the list empties
         // (ISS-432 / T-1133).
         .frame(height: Popup.cardStripHeight, alignment: .top)
@@ -136,11 +130,7 @@ struct HistoryListView: View {
             appState.navigator.scrollTarget = nil
           }
         }
-        .task(id: taskID) {
-          if stripState.isSearching {
-            stripState.updateVisible(items: [], windowKey: windowKey)
-            return
-          }
+        .task(id: signature) {
           stripState.updateVisible(items: items, windowKey: windowKey)
           clampSelection(to: items)
         }
@@ -151,7 +141,7 @@ struct HistoryListView: View {
              let index = items.firstIndex(where: { $0.id == newLead }) {
             stripState.ensureRendered(through: index)
           }
-          guard !stripState.isSearching, stripState.category != .all else { return }
+          guard stripState.category != .all else { return }
           clampSelection(to: stripState.visibleItems)
         }
         .onChange(of: scenePhase) {
@@ -169,8 +159,7 @@ struct HistoryListView: View {
             appState.navigator.isKeyboardNavigating = true
           }
         }
-        .onChange(of: searchQuery) { _, newValue in
-          stripState.isSearching = !newValue.isEmpty
+        .onChange(of: searchQuery) { _, _ in
           stripState.resetRenderWindow()
         }
         .onChange(of: stripState.category) { _, _ in
@@ -182,28 +171,9 @@ struct HistoryListView: View {
         .onChange(of: maxDisplayedItems) { _, _ in
           stripState.resetRenderWindow()
         }
-        .task(id: searchQuery) {
-          guard !searchQuery.isEmpty else { return }
-          try? await Task.sleep(for: .milliseconds(320))
-          guard !Task.isCancelled else { return }
-          stripState.isSearching = false
-        }
       }
     }
     .accessibilityIdentifier("history-scroll-view")
-  }
-
-  private var skeletonRow: some View {
-    HStack(spacing: Popup.cardSpacing) {
-      CardSkeletonView()
-      CardSkeletonView()
-      CardSkeletonView()
-      Spacer(minLength: 0)
-    }
-    .padding(.horizontal, 18)
-    .padding(.top, Popup.cardStripTopPadding)
-    .padding(.bottom, Popup.cardStripBottomPadding)
-    .containerRelativeFrame(.horizontal, alignment: .leading)
   }
 
   private var emptyState: some View {

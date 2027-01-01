@@ -230,15 +230,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   // MARK: - Status item right-click menu
 
   /// Pops up the action menu for the status item. Every action is delegated to
-  /// the existing footer items (clear / clear all / preferences / about / quit)
-  /// so the menu and the dock footer behave identically.
+  /// the existing footer items (preferences / about / quit) so the menu and the
+  /// dock footer behave identically. Clear / Clear All are intentionally not in
+  /// this menu — they remain available from the dock footer buttons.
   private func showStatusItemMenu() {
     let menu = NSMenu()
     menu.autoenablesItems = false
-
-    addMenuItem(to: menu, title: NSLocalizedString("clear", comment: ""), action: #selector(menuClear))
-    addMenuItem(to: menu, title: NSLocalizedString("clear_all", comment: ""), action: #selector(menuClearAll))
-    menu.addItem(.separator())
 
     let paused = Defaults[.ignoreEvents]
     let monitoringTitle = paused
@@ -272,16 +269,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc
-  private func menuClear() {
-    clearHistoryWithConfirmation(title: "clear")
-  }
-
-  @objc
-  private func menuClearAll() {
-    clearHistoryWithConfirmation(title: "clear_all")
-  }
-
-  @objc
   private func menuPreferences() {
     footerItem(named: "preferences")?.action()
   }
@@ -299,25 +286,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   @objc
   private func menuToggleMonitoring() {
     Defaults[.ignoreEvents].toggle()
-  }
-
-  /// Runs a destructive footer action, asking for confirmation unless the user
-  /// already suppressed the clear alert.
-  private func clearHistoryWithConfirmation(title: String) {
-    guard let item = footerItem(named: title) else { return }
-
-    if item.confirmation != nil, !Defaults[.suppressClearAlert] {
-      let alert = NSAlert()
-      alert.alertStyle = .warning
-      alert.messageText = NSLocalizedString("clear_alert_message", comment: "")
-      alert.informativeText = NSLocalizedString("clear_alert_comment", comment: "")
-      alert.addButton(withTitle: NSLocalizedString("clear_alert_confirm", comment: ""))
-      alert.addButton(withTitle: NSLocalizedString("clear_alert_cancel", comment: ""))
-      NSApp.activate(ignoringOtherApps: true)
-      guard alert.runModal() == .alertFirstButtonReturn else { return }
-    }
-
-    item.action()
   }
 
   private func synchronizeMenuIconText() {

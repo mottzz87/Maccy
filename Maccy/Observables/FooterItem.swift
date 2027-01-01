@@ -21,8 +21,8 @@ class FooterItem: Equatable, Identifiable, HasVisibility {
   var isSelected: Bool = false
   var confirmation: Confirmation?
   /// Resolved when the confirmation is presented, for actions whose
-  /// scope/count depends on current state (scoped clear, ISS-454).
-  var dynamicConfirmationMessage: (() -> String)?
+  /// scope/count depends on the active category or tag filter.
+  var dynamicConfirmationMessage: (@MainActor () -> String)?
   var showConfirmation: Bool = false
   var suppressConfirmation: Binding<Bool>?
   var isVisible: Bool = true
@@ -33,7 +33,7 @@ class FooterItem: Equatable, Identifiable, HasVisibility {
     shortcuts: [KeyShortcut] = [],
     help: LocalizedStringKey? = nil,
     confirmation: Confirmation? = nil,
-    dynamicConfirmationMessage: (() -> String)? = nil,
+    dynamicConfirmationMessage: (@MainActor () -> String)? = nil,
     suppressConfirmation: Binding<Bool>? = nil,
     action: @escaping () -> Void
   ) {

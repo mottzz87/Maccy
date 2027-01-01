@@ -52,14 +52,24 @@ enum SelectionAction: String {
   case copyAndPasteWithoutFormatting
 }
 
-/// What a clear action would delete, resolved before the confirmation
-/// dialog is shown (ISS-454 / T-1163): the bottom-right clear follows the
-/// active tag – a tag scope deletes only that tag's unpinned items, the
-/// default clipboard scope deletes every unpinned item, and pinned items
-/// are preserved unless the explicit clear-all variant is used.
+/// What a clear action covers, resolved from the active category / tag filter
+/// right before the confirmation dialog is shown.
+enum ClearScope: Equatable {
+  /// Whole clipboard: all unpinned items, pinned preserved.
+  case all
+  /// A built-in default category: only matching unpinned items are deleted.
+  case category(CardCategory)
+  /// A custom pinboard tag id: only that tag's unpinned items are deleted.
+  case pinboard(String)
+  /// Explicit clear-all: every item including pinned.
+  case allIncludingPinned
+}
+
+/// Resolved scope/count shown in the clear confirmation dialog.
 struct HistoryClearScope: Equatable {
-  /// Active tag name, `nil` for the default clipboard scope.
-  var boardName: String?
+  var scope: ClearScope
+  /// Tag name or localized category name shown in the confirmation dialog.
+  var scopeName: String?
   /// Items the clear would delete.
   var count: Int
   /// Pinned items kept by this clear (0 for clear-all).
@@ -206,7 +216,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   private let search = Search()
   private let sorter = Sorter()
-  private let throttler = Throttler(minimumDelay: 0.2)
+  private let throttler = Throttler(minimumDelay: 0.06)
   private let pinManager = PinManager()
   private var allPinnedItems: [HistoryItemDecorator] { pinManager.pinnedItems }
   private var allUnpinnedItems: [HistoryItemDecorator] = []
@@ -218,7 +228,17 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// Metadata for every stored unpinned item, in display order. Built in
   /// pages after the window is on screen; full-history search runs over it.
   @ObservationIgnored
-  private var unpinnedIndex: [HistoryIndexEntry] = []
+  private var unpinnedIndex: [HistoryIndexEntry] = [] {
+    didSet { indexVersion += 1 }
+  }
+  /// Bumped on every index mutation; `indexTitlesCache` rebuilds lazily on
+  /// the next search instead of mapping 50k titles on every keystroke.
+  @ObservationIgnored
+  private var indexVersion = 0
+  @ObservationIgnored
+  private var indexTitlesCache: [String] = []
+  @ObservationIgnored
+  private var indexTitlesCacheVersion = -1
   /// The `loadGeneration` the index was built for; `-1` until it is ready.
   /// Observed (not @ObservationIgnored) so an active tag filter re-resolves
   /// from the full-history index as soon as the background build finishes
@@ -930,6 +950,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       updateSearchResults()
     }
     AppState.shared.popup.needsResize = true
+    // Custom rules targeting pinboards tag the card as soon as it enters
+    // history; category-target rules are evaluated live by the filter.
+    SmartCategoryStore.shared.applyPinboardRules(to: itemDecorator)
     return itemDecorator
   }
 
@@ -947,47 +970,155 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   }
 
   /// Resolves the scope/count a clear would affect, for the confirmation
-  /// dialog. Cheap by design: storage counts for the default and clear-all
-  /// scopes; for a tag, its membership count minus the pinned members
-  /// (pinned items are fully materialized, so that part is exact). Stale
-  /// memberships left by items deleted outside Maccy can overstate a tag
-  /// count until the next scoped clear prunes them.
+  /// dialog. `.all` and `.allIncludingPinned` use cheap storage counts; a
+  /// category scans the stored unpinned history (the same set the clear
+  /// itself scans); a tag uses its membership list minus pinned members.
   @MainActor
-  func clearScope(board: Pinboard?, includePinned: Bool = false) -> HistoryClearScope {
+  func clearScope(scope: ClearScope) -> HistoryClearScope {
     let context = Storage.shared.context
-    if includePinned {
+    switch scope {
+    case .allIncludingPinned:
       let total = (try? context.fetchCount(FetchDescriptor<HistoryItem>())) ?? 0
       return HistoryClearScope(
-        boardName: nil,
+        scope: scope,
+        scopeName: nil,
         count: total,
         pinnedPreserved: 0,
         includesPinned: true
       )
-    }
-    if let board {
+    case .all:
+      let unpinned = (try? context.fetchCount(
+        FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin == nil })
+      )) ?? 0
+      let pinned = (try? context.fetchCount(
+        FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin != nil })
+      )) ?? 0
+      return HistoryClearScope(
+        scope: scope,
+        scopeName: nil,
+        count: unpinned,
+        pinnedPreserved: pinned,
+        includesPinned: false
+      )
+    case .pinboard(let boardID):
+      guard let board = PinboardStore.shared.board(withID: boardID) else {
+        return HistoryClearScope(
+          scope: scope, scopeName: nil, count: 0, pinnedPreserved: 0, includesPinned: false
+        )
+      }
       let fingerprints = Set(board.itemIDs)
       let pinnedPreserved = allPinnedItems.filter {
         fingerprints.contains(PinboardStore.shared.fingerprint(for: $0))
       }.count
       return HistoryClearScope(
-        boardName: board.name,
+        scope: scope,
+        scopeName: board.name,
         count: max(0, fingerprints.count - pinnedPreserved),
         pinnedPreserved: pinnedPreserved,
         includesPinned: false
       )
+    case .category(let category):
+      let store = SmartCategoryStore.shared
+      if category == .pinned || category == .all {
+        let pinned = allPinnedItems.count
+        return HistoryClearScope(
+          scope: scope,
+          scopeName: category.localizedTitle,
+          count: 0,
+          pinnedPreserved: pinned,
+          includesPinned: false
+        )
+      }
+      let pinnedPreserved = allPinnedItems.filter {
+        store.matches(category: category, item: $0.item)
+      }.count
+      let models = (try? context.fetch(
+        FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin == nil })
+      )) ?? []
+      let count = models.reduce(0) { partial, model in
+        partial + (store.matches(category: category, item: model) ? 1 : 0)
+      }
+      return HistoryClearScope(
+        scope: scope,
+        scopeName: category.localizedTitle,
+        count: count,
+        pinnedPreserved: pinnedPreserved,
+        includesPinned: false
+      )
     }
-    let unpinned = (try? context.fetchCount(
+  }
+
+  /// Unified scoped clear entry point used by the footer clear action.
+  /// Returns how many items were deleted.
+  @MainActor
+  @discardableResult
+  func clear(scope: ClearScope) async -> Int {
+    switch scope {
+    case .allIncludingPinned:
+      let total = (try? Storage.shared.context.fetchCount(FetchDescriptor<HistoryItem>())) ?? 0
+      clearAll()
+      return total
+    case .all:
+      let unpinned = (try? Storage.shared.context.fetchCount(
+        FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin == nil })
+      )) ?? 0
+      clear()
+      return unpinned
+    case .category(let category):
+      return await clear(category: category)
+    case .pinboard(let boardID):
+      guard let board = PinboardStore.shared.board(withID: boardID) else { return 0 }
+      return await clear(board: board)
+    }
+  }
+
+  /// Deletes only the unpinned items matching a built-in category (including
+  /// items matched by custom rules targeting that category) across the whole
+  /// stored history. Pinned items and every other item are kept.
+  /// Returns how many items were deleted.
+  @MainActor
+  @discardableResult
+  func clear(category: CardCategory) async -> Int {
+    guard category != .all, category != .pinned else { return 0 }
+    let store = SmartCategoryStore.shared
+    let context = Storage.shared.context
+    guard let models = try? context.fetch(
       FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin == nil })
-    )) ?? 0
-    let pinned = (try? context.fetchCount(
-      FetchDescriptor<HistoryItem>(predicate: #Predicate<HistoryItem> { $0.pin != nil })
-    )) ?? 0
-    return HistoryClearScope(
-      boardName: nil,
-      count: unpinned,
-      pinnedPreserved: pinned,
-      includesPinned: false
-    )
+    ) else { return 0 }
+
+    var deleted = 0
+    var deletedFingerprints: Set<String> = []
+    var batch: [(model: HistoryItem, fingerprint: String)] = []
+
+    for (index, model) in models.enumerated() {
+      if store.matches(category: category, item: model) {
+        batch.append((model: model, fingerprint: PinboardStore.fingerprint(for: model)))
+        if batch.count >= Self.trimChunkSize {
+          let result = deleteScopedBatch(batch)
+          deleted += result.count
+          deletedFingerprints.formUnion(result.fingerprints)
+          batch.removeAll()
+        }
+      }
+      if index % Self.trimChunkSize == Self.trimChunkSize - 1 {
+        await Task.yield()
+      }
+    }
+    let result = deleteScopedBatch(batch)
+    deleted += result.count
+    deletedFingerprints.formUnion(result.fingerprints)
+
+    if !deletedFingerprints.isEmpty {
+      PinboardStore.shared.removeFromAllBoards(fingerprints: deletedFingerprints)
+    }
+    if deleted > 0 {
+      updateUnpinnedShortcuts()
+      logger.info("Cleared category scope category=\(category.rawValue) deleted=\(deleted)")
+      Task {
+        AppState.shared.popup.needsResize = true
+      }
+    }
+    return deleted
   }
 
   /// Deletes only the given tag's unpinned items, across the whole stored
@@ -1069,7 +1200,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     try? context.save()
     sessionLog.removeValues { ids.contains($0.persistentModelID) }
     forgetInMemory(ids: ids)
-    return (count: victims.count, fingerprints: Set(victims.map(\.fingerprint)))
+    return (count: victims.count, fingerprints: Set(victims.map { $0.fingerprint }))
   }
 
   @MainActor
@@ -1480,7 +1611,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       // materialize decorators only for the matches that can be shown
       // (ISS-451 / T-1157).
       filteredUnpinnedItems = filteredUnpinnedFromIndex(
-        from: search.match(string: searchQuery, titles: unpinnedIndex.map(\.title))
+        from: search.match(string: searchQuery, titles: cachedIndexTitles())
       )
     } else {
       // Index still building (first seconds after launch): search whatever is
@@ -1491,6 +1622,14 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
 
     updateUnpinnedShortcuts()
+  }
+
+  private func cachedIndexTitles() -> [String] {
+    if indexTitlesCacheVersion != indexVersion {
+      indexTitlesCache = unpinnedIndex.map(\.title)
+      indexTitlesCacheVersion = indexVersion
+    }
+    return indexTitlesCache
   }
 
   /// Maps full-history index matches to decorators, capped at

@@ -24,11 +24,12 @@ class Throttler {
       block()
     }
 
-    // If the time since the previous run is more than the required minimum delay
-    // => execute the workItem immediately
-    // else
-    // => delay the workItem execution by the minimum delay time
-    let delay = previousRun.timeIntervalSinceNow > minimumDelay ? 0 : minimumDelay
+    // Execute immediately when the previous run is at least `minimumDelay`
+    // ago; otherwise wait out only the remainder. (The old check compared
+    // `timeIntervalSinceNow` — always negative for a past date — against the
+    // delay, so every search keystroke waited the full delay: T-1224.)
+    let elapsed = -previousRun.timeIntervalSinceNow
+    let delay = elapsed >= minimumDelay ? 0 : minimumDelay - elapsed
     queue.asyncAfter(deadline: .now() + Double(delay), execute: workItem)
   }
 

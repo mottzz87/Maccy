@@ -26,13 +26,13 @@ struct PinboardEditorTarget: Identifiable {
   let mode: Mode
 }
 
-/// Horizontal tag bar that sits immediately to the right of the search field
-/// (ISS-453 / T-1162): user tags (colored dot + name) followed directly by the
-/// `+` button that creates a new tag. There is no 「全部」 pill — clicking the
-/// selected tag again clears the filter and returns to the whole clipboard.
-/// Pills filter the strip, accept cards dragged from the strip, and show a
-/// right-click menu to edit (rename + color), delete (tag only) or pick one of
-/// eight colors.
+/// Custom tag pills that follow the built-in category pills in the single
+/// header row (separated by a hairline divider when tags exist): user tags
+/// (colored dot + name) followed directly by the `+` button that creates a new
+/// tag. Pills filter the strip, accept cards dragged from the strip, and show
+/// a right-click menu to edit (rename + color), delete (tag only) or pick one
+/// of eight colors. Clicking the active tag again clears the tag filter and
+/// returns to 「全部」.
 struct PinboardBarView: View {
   @Environment(AppState.self) private var appState
   @Environment(\.colorScheme) private var colorScheme
@@ -43,30 +43,24 @@ struct PinboardBarView: View {
   @State private var boardPendingDeletion: Pinboard?
 
   var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 6) {
-        ForEach(store.boards) { board in
-          PinboardPillView(
-            board: board,
-            isActive: stripState.pinboardID == board.id,
-            colorScheme: colorScheme,
-            onSelect: { select(board) },
-            onRename: {
-              openEditor(.edit(id: board.id, currentName: board.name, currentColor: board.color))
-            },
-            onDelete: { beginDelete(board) },
-            onColorChange: { color in
-              store.setColor(color, forBoard: board.id)
-            }
-          )
-        }
-        addButton
+    HStack(spacing: 6) {
+      ForEach(store.boards) { board in
+        PinboardPillView(
+          board: board,
+          isActive: stripState.pinboardID == board.id,
+          colorScheme: colorScheme,
+          onSelect: { select(board) },
+          onRename: {
+            openEditor(.edit(id: board.id, currentName: board.name, currentColor: board.color))
+          },
+          onDelete: { beginDelete(board) },
+          onColorChange: { color in
+            store.setColor(color, forBoard: board.id)
+          }
+        )
       }
-      .padding(.vertical, 2)
-      .padding(.trailing, 4)
+      addButton
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .frame(height: 28)
     .excludeFromWindowMovableByBackground()
     .sheet(item: $editorTarget, onDismiss: {
       appState.isEditingItem = false
@@ -110,21 +104,11 @@ struct PinboardBarView: View {
     Button {
       openEditor(.create)
     } label: {
-      HStack(spacing: 4) {
-        Image(systemName: "plus")
-          .font(.system(size: 12, weight: .semibold))
-        if store.boards.isEmpty {
-          Text(LocalizedStringKey("pinboard_add_label"))
-            .font(.system(size: 12, weight: .medium))
-        }
-      }
-      .foregroundStyle(DockPalette.fgSecondary(colorScheme))
-      .padding(.horizontal, store.boards.isEmpty ? 10 : 0)
-      .frame(width: store.boards.isEmpty ? nil : 24, height: 24)
-      .background(
-        DockPalette.pillBackground(colorScheme),
-        in: store.boards.isEmpty ? AnyShape(Capsule()) : AnyShape(Circle())
-      )
+      Image(systemName: "plus")
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+        .frame(width: 24, height: 24)
+        .background(DockPalette.pillBackground(colorScheme), in: Circle())
       .contentShape(Capsule())
     }
     .buttonStyle(.plain)
@@ -134,8 +118,8 @@ struct PinboardBarView: View {
     .excludeFromWindowMovableByBackground()
   }
 
-  /// Click a tag to filter by it; click the active tag again to go back to the
-  /// whole clipboard (no 「全部」 pill).
+  /// Click a tag to filter by it; click the active tag again to go back to
+  /// 「全部」 (the filter is cleared).
   private func select(_ board: Pinboard) {
     stripState.category = .all
     if stripState.pinboardID == board.id {

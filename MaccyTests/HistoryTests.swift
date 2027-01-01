@@ -261,8 +261,8 @@ extension SharedStateTests {
 
       // Confirmation scope: only the unpinned tagged item is counted,
       // the pinned member is reported as preserved.
-      let scope = history.clearScope(board: current)
-      #expect(scope.boardName == "T1163 scope")
+      let scope = history.clearScope(scope: .pinboard(board.id))
+      #expect(scope.scopeName == "T1163 scope")
       #expect(scope.count == 1)
       #expect(scope.pinnedPreserved == 1)
       #expect(!scope.includesPinned)
@@ -282,12 +282,12 @@ extension SharedStateTests {
       let pinned = history.add(historyItem("baz"))
       history.togglePin(pinned)
 
-      let scope = history.clearScope(board: nil)
-      #expect(scope.boardName == nil)
+      let scope = history.clearScope(scope: .all)
+      #expect(scope.scopeName == nil)
       #expect(scope.count == 2)
       #expect(scope.pinnedPreserved == 1)
 
-      let all = history.clearScope(board: nil, includePinned: true)
+      let all = history.clearScope(scope: .allIncludingPinned)
       #expect(all.count == 3)
       #expect(all.pinnedPreserved == 0)
       #expect(all.includesPinned)

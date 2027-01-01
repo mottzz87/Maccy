@@ -76,6 +76,8 @@ enum DockPalette {
       return scheme == .dark ? color(0xC76B08) : color(0xD97706)
     case .image:
       return scheme == .dark ? color(0x654DC4) : color(0x6E56CF)
+    case .video:
+      return scheme == .dark ? color(0xBE185D) : color(0xDB2777)
     }
   }
 
@@ -95,6 +97,10 @@ enum DockPalette {
       return color(0xD97706)
     case .images:
       return color(0x6E56CF)
+    case .video:
+      return color(0xDB2777)
+    case .bankCard:
+      return color(0x16A34A)
     }
   }
 }
@@ -107,6 +113,7 @@ enum CardKind: String, Sendable {
   case code
   case secret
   case image
+  case video
   case file
 
   var titleKey: String {
@@ -121,6 +128,8 @@ enum CardKind: String, Sendable {
       return "card_kind_secret"
     case .image:
       return "card_kind_image"
+    case .video:
+      return "card_kind_video"
     case .file:
       return "card_kind_file"
     }
@@ -153,13 +162,25 @@ enum CardClassifier {
       return .image
     }
     if item.hasFileURLs {
-      return .file
+      return VideoFileDetector.isVideo(item.item) ? .video : .file
     }
     let preview = item.previewText.string
-    if preview.isEmpty {
-      return classify(text: item.title[...])
+    let kind = preview.isEmpty
+      ? classify(text: item.title[...])
+      : classify(text: preview[...])
+    if let assigned = SmartCategoryStore.shared.ruleAssignedCategory(for: item.item) {
+      switch assigned {
+      case .secrets:
+        return .secret
+      case .links:
+        return .link
+      case .video where item.hasFileURLs:
+        return .video
+      default:
+        break
+      }
     }
-    return classify(text: preview[...])
+    return kind
   }
 
   static func classify(text raw: Substring) -> CardKind {
@@ -175,6 +196,10 @@ enum CardClassifier {
     }
 
     for token in secretPrefixes where firstLine.hasPrefix(token) || prefix.hasPrefix(token) {
+      return .secret
+    }
+
+    if SecretDetector.isSecret(String(firstLine)) {
       return .secret
     }
 
@@ -194,12 +219,14 @@ enum CardClassifier {
 
 // MARK: - Category filter state (pure UI, never persisted)
 
-enum CardCategory: String, CaseIterable, Identifiable, Hashable {
+nonisolated enum CardCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
   case all
-  case pinned
-  case links
-  case secrets
   case images
+  case video
+  case bankCard
+  case secrets
+  case links
+  case pinned
 
   var id: String { rawValue }
 
@@ -207,15 +234,69 @@ enum CardCategory: String, CaseIterable, Identifiable, Hashable {
     switch self {
     case .all:
       return "card_category_all"
-    case .pinned:
-      return "card_category_pinned"
-    case .links:
-      return "card_category_links"
-    case .secrets:
-      return "card_category_secrets"
     case .images:
       return "card_category_images"
+    case .video:
+      return "card_category_video"
+    case .bankCard:
+      return "card_category_bank_card"
+    case .secrets:
+      return "card_category_secrets"
+    case .links:
+      return "card_category_links"
+    case .pinned:
+      return "card_category_pinned"
     }
+  }
+
+  var localizedTitle: String {
+    NSLocalizedString(titleKey, comment: "")
+  }
+
+  /// Unified built-in matcher (ISS-454 successor): every built-in category
+  /// answers membership for a stored item from its content. Custom rules that
+  /// target a category are layered on top by `SmartCategorySettings`.
+  @MainActor
+  func matches(_ item: HistoryItem) -> Bool {
+    matches(item, settings: .default)
+  }
+
+  @MainActor
+  func matches(_ item: HistoryItem, settings: SmartCategorySettings) -> Bool {
+    switch self {
+    case .all:
+      return true
+    case .pinned:
+      return item.pin != nil
+    case .images:
+      return item.imageData != nil
+    case .video:
+      return VideoFileDetector.isVideo(item)
+    case .bankCard:
+      return BankCardDetector.isValid(Self.plainText(of: item))
+    case .secrets:
+      return SecretDetector.isSecret(
+        Self.plainText(of: item),
+        minLength: settings.secretMinLength,
+        minEntropy: settings.secretMinEntropy
+      )
+    case .links:
+      return Self.looksLikeLink(Self.plainText(of: item))
+    }
+  }
+
+  @MainActor
+  static func plainText(of item: HistoryItem) -> String {
+    if let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      return text
+    }
+    return item.title
+  }
+
+  nonisolated static func looksLikeLink(_ text: String) -> Bool {
+    let trimmed = text.drop(while: { $0.isWhitespace })
+    let firstLine = trimmed.prefix(while: { !$0.isNewline }).drop(while: { $0 == " " || $0 == "\t" })
+    return firstLine.hasPrefix("http://") || firstLine.hasPrefix("https://")
   }
 }
 
@@ -229,6 +310,10 @@ struct CardListSignature: Hashable {
   /// recomputes from the 50k index instead of the window fallback (ISS-453 /
   /// T-1162).
   var indexGeneration: Int
+  /// Changes when smart category toggles or custom rules are edited in
+  /// Settings, so a category filter / rule-based category re-resolves.
+  var categoryGeneration: Int
+  var categoryRulesSignature: String
   var pinnedCount: Int
   var unpinnedCount: Int
   var pinnedFirst: UUID?
@@ -243,6 +328,8 @@ struct CardListSignature: Hashable {
     pinboardAnchors: [String: String],
     query: String,
     indexGeneration: Int,
+    categoryGeneration: Int = 0,
+    categoryRulesSignature: String = "",
     pinned: [HistoryItemDecorator],
     unpinned: [HistoryItemDecorator]
   ) {
@@ -252,6 +339,8 @@ struct CardListSignature: Hashable {
     self.pinboardAnchors = pinboardAnchors
     self.query = query
     self.indexGeneration = indexGeneration
+    self.categoryGeneration = categoryGeneration
+    self.categoryRulesSignature = categoryRulesSignature
     self.pinnedCount = pinned.count
     self.unpinnedCount = unpinned.count
     self.pinnedFirst = pinned.first?.id
@@ -293,12 +382,11 @@ enum CardListBuilder {
       return pinned + unpinned
     case .pinned:
       return pinned
-    case .links:
-      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .link }
-    case .secrets:
-      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .secret }
-    case .images:
-      return filter(pinned: pinned, unpinned: unpinned) { CardClassifier.classify($0) == .image }
+    case .links, .secrets, .images, .video, .bankCard:
+      let store = SmartCategoryStore.shared
+      return filter(pinned: pinned, unpinned: unpinned) {
+        store.matches(category: category, item: $0.item)
+      }
     }
   }
 
@@ -311,38 +399,37 @@ enum CardListBuilder {
   }
 }
 
-/// Shared, view-only state for the dock: category filter, search-in-flight flag,
+/// Shared, view-only state for the dock: category filter,
 /// storage error banner and the snapshot used for horizontal keyboard navigation.
 @Observable
 final class CardStripState {
   static let shared = CardStripState()
 
   /// First screenful rendered when the list or a search result is shown.
-  static let initialRenderCount = 100
+  static let initialRenderCount = 24
   /// Cards appended each time the user scrolls close to the rendered end.
-  static let renderBatchSize = 20
+  static let renderBatchSize = 24
   /// How many cards before the rendered end trigger the next batch.
-  static let preloadThreshold = 6
+  static let preloadThreshold = 12
 
   var category: CardCategory = .all
   /// Active pinboard tag filter (`nil` = no tag filter).
   var pinboardID: String?
   /// Card whose tag editor popover should open (⌘T / hover tag button).
   var tagEditorItemID: UUID?
-  var isSearching = false
   var storageError: String?
 
   private(set) var visibleItems: [HistoryItemDecorator] = []
   /// Total number of candidates (search matches or display-limited history).
   private(set) var visibleCount = 0
-  /// Number of cards currently materialized in the strip: starts at 100 and
-  /// grows by 20 while scrolling (ISS-438 / T-1141).
+  /// Number of cards currently materialized in the strip: starts at 24 and
+  /// grows by 24 while scrolling (ISS-438 / T-1141).
   private(set) var renderedCount = 0
 
   private var windowKey = ""
 
   /// Updates the candidate list. The incremental render window resets to the
-  /// first 100 cards whenever the window key changes (query, category,
+  /// first 24 cards whenever the window key changes (query, category,
   /// display limit or a reload of the history).
   func updateVisible(items: [HistoryItemDecorator], windowKey: String) {
     visibleItems = items
@@ -356,7 +443,7 @@ final class CardStripState {
     }
   }
 
-  /// Resets the incremental render window back to the first 100 cards
+  /// Resets the incremental render window back to the first 24 cards
   /// (called when the popup reopens).
   func resetRenderWindow() {
     renderedCount = min(Self.initialRenderCount, visibleCount)
@@ -413,6 +500,7 @@ struct HistoryCardView: View {
   @Default(.showHexColorSwatch) private var showHexColorSwatch
 
   @State private var isHovering = false
+  @State private var videoThumbnail: NSImage?
   @State private var pinboardStore = PinboardStore.shared
   @State private var stripState = CardStripState.shared
   @State private var showTagPopover = false
@@ -658,8 +746,8 @@ struct HistoryCardView: View {
 
     Divider()
 
-    // Every card can be deleted on its own (ISS-454 / T-1163), not only
-    // via the keyboard or VoiceOver action.
+    // Every card can be deleted on its own, not only via the keyboard or
+    // VoiceOver action. Deleting also drops the card's tag memberships.
     Button(role: .destructive) {
       appState.history.delete(item)
     } label: {
@@ -817,6 +905,11 @@ struct HistoryCardView: View {
               .frame(width: 7, height: 7)
               .shadow(color: Color.black.opacity(0.14), radius: 0.75)
           }
+          if kind == .video {
+            Image(systemName: "film")
+              .font(.system(size: 10, weight: .semibold))
+              .accessibilityHidden(true)
+          }
           Text(LocalizedStringKey(kind.titleKey))
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
@@ -868,6 +961,8 @@ struct HistoryCardView: View {
       switch kind {
       case .image:
         imageBody
+      case .video:
+        videoBody
       case .secret:
         secretBody
           .padding(.horizontal, 12)
@@ -890,6 +985,139 @@ struct HistoryCardView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .frame(height: Popup.cardBodyHeight - (hasTags ? 21 : 0))
     .clipped()
+  }
+
+  private var videoDisplayName: String {
+    if let url = item.item.fileURLs.first {
+      return url.lastPathComponent
+    }
+    return item.title
+  }
+
+  /// File URL used to extract the video poster frame (prefers the first movie
+  /// URL; falls back to the first file URL of the card).
+  private var videoURL: URL? {
+    let urls = item.item.fileURLs
+    return urls.first(where: { VideoFileDetector.isVideo(url: $0) }) ?? urls.first
+  }
+
+  private var videoFileExtension: String? {
+    guard let ext = videoURL?.pathExtension, !ext.isEmpty else {
+      return nil
+    }
+    return ext
+  }
+
+  /// Video cards never store video bytes: they show a cached poster frame
+  /// (extracted on demand while the card is visible) with a centered play
+  /// badge, the file extension in the top-right corner and the file name along
+  /// the bottom. When the file was moved / deleted or decoding fails, the card
+  /// smoothly falls back to the static play/film placeholder.
+  @ViewBuilder
+  private var videoBody: some View {
+    Group {
+      if let thumbnail = videoThumbnail {
+        videoThumbnailBody(thumbnail)
+      } else {
+        videoFallbackBody
+      }
+    }
+    .task(id: videoURL) {
+      await loadVideoThumbnail()
+    }
+  }
+
+  @MainActor
+  private func loadVideoThumbnail() async {
+    guard let url = videoURL else {
+      videoThumbnail = nil
+      return
+    }
+    let image = await VideoThumbnailCache.shared.thumbnail(for: url)
+    guard !Task.isCancelled else { return }
+    videoThumbnail = image
+  }
+
+  private func videoThumbnailBody(_ thumbnail: NSImage) -> some View {
+    ZStack {
+      Image(nsImage: thumbnail)
+        .resizable()
+        .aspectRatio(contentMode: .fill)
+        .frame(width: Popup.cardWidth, height: Popup.cardBodyHeight)
+        .clipped()
+
+      LinearGradient(
+        colors: [
+          Color.black.opacity(0.0),
+          Color.black.opacity(0.16),
+          Color.black.opacity(0.64)
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+      )
+
+      Image(systemName: "play.circle.fill")
+        .font(.system(size: 38, weight: .semibold))
+        .symbolRenderingMode(.hierarchical)
+        .foregroundStyle(.white.opacity(0.95))
+        .shadow(color: .black.opacity(0.36), radius: 6, y: 2)
+        .accessibilityHidden(true)
+
+      VStack(spacing: 0) {
+        HStack {
+          Spacer(minLength: 0)
+          if let videoFileExtension {
+            Text(verbatim: videoFileExtension.uppercased())
+              .font(.system(size: 9.5, weight: .bold))
+              .foregroundStyle(.white)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2.5)
+              .background(Color.black.opacity(0.55), in: Capsule())
+              .overlay(
+                Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+              )
+          }
+        }
+
+        Spacer(minLength: 0)
+
+        HStack(spacing: 5) {
+          Image(systemName: "film")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.9))
+            .accessibilityHidden(true)
+          Text(verbatim: videoDisplayName)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+          Spacer(minLength: 0)
+        }
+      }
+      .padding(.horizontal, 10)
+      .padding(.top, 8)
+      .padding(.bottom, 8)
+    }
+    .frame(width: Popup.cardWidth, height: Popup.cardBodyHeight)
+    .clipped()
+  }
+
+  private var videoFallbackBody: some View {
+    VStack(spacing: 8) {
+      Image(systemName: "play.rectangle.fill")
+        .font(.system(size: 32, weight: .medium))
+        .foregroundStyle(DockPalette.fgSecondary(colorScheme))
+        .accessibilityHidden(true)
+      Text(verbatim: videoDisplayName)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(DockPalette.fgPrimary(colorScheme))
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .truncationMode(.middle)
+    }
+    .padding(.horizontal, 12)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   @ViewBuilder
@@ -1040,6 +1268,8 @@ struct HistoryCardView: View {
     switch kind {
     case .image:
       return item.imageSize ?? NSLocalizedString("card_kind_image", comment: "")
+    case .video:
+      return videoDisplayName
     case .file:
       let count = item.item.fileURLs.count
       return String(format: NSLocalizedString("card_files_format", comment: ""), count)
@@ -1047,47 +1277,5 @@ struct HistoryCardView: View {
       let count = item.text.count
       return String(format: NSLocalizedString("card_chars_format", comment: ""), count)
     }
-  }
-}
-
-// MARK: - Loading skeleton
-
-struct CardSkeletonView: View {
-  @Environment(\.colorScheme) private var colorScheme
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var shimmer = false
-
-  private var shape: RoundedRectangle {
-    RoundedRectangle(cornerRadius: Popup.cardCornerRadius, style: .continuous)
-  }
-
-  var body: some View {
-    ZStack {
-      shape.fill(DockPalette.pillBackground(colorScheme))
-      if !reduceMotion {
-        shape
-          .fill(
-            LinearGradient(
-              colors: [
-                Color.clear,
-                DockPalette.cardSurface(colorScheme).opacity(0.75),
-                Color.clear
-              ],
-              startPoint: .leading,
-              endPoint: .trailing
-            )
-          )
-          .offset(x: shimmer ? Popup.cardWidth : -Popup.cardWidth)
-      }
-    }
-    .frame(width: Popup.cardWidth, height: Popup.cardHeight)
-    .clipShape(shape)
-    .onAppear {
-      guard !reduceMotion else { return }
-      withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
-        shimmer = true
-      }
-    }
-    .accessibilityHidden(true)
   }
 }

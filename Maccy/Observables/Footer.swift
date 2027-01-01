@@ -40,14 +40,9 @@ class Footer: ItemsContainer {
         suppressConfirmation: suppressClearAlert
       ) {
         Task { @MainActor in
-          // Bottom-right clear follows the active tag: a tag scope only
-          // deletes that tag's unpinned items, the default clipboard
-          // scope deletes every unpinned item (ISS-454 / T-1163).
-          if let board = Footer.activeBoard() {
-            await AppState.shared.history.clear(board: board)
-          } else {
-            AppState.shared.history.clear()
-          }
+          // Bottom-right clear follows the active category or tag filter:
+          // only items in that scope are deleted; pinned items are kept.
+          await AppState.shared.history.clear(scope: Footer.activeScope())
         }
       },
       FooterItem(
@@ -64,7 +59,7 @@ class Footer: ItemsContainer {
         suppressConfirmation: suppressClearAlert
       ) {
         Task { @MainActor in
-          AppState.shared.history.clearAll()
+          await AppState.shared.history.clear(scope: .allIncludingPinned)
         }
       },
       FooterItem(
@@ -91,38 +86,55 @@ class Footer: ItemsContainer {
     ]
   }
 
-  /// Tag currently filtering the card strip, if any.
-  static func activeBoard() -> Pinboard? {
-    guard let pinboardID = CardStripState.shared.pinboardID else { return nil }
-    return PinboardStore.shared.board(withID: pinboardID)
+  /// Category / tag currently filtering the card strip, resolved to the
+  /// clear scope the bottom-right clear action will delete.
+  static func activeScope() -> ClearScope {
+    let strip = CardStripState.shared
+    if let pinboardID = strip.pinboardID,
+       PinboardStore.shared.board(withID: pinboardID) != nil {
+      return .pinboard(pinboardID)
+    }
+    if strip.category != .all {
+      return .category(strip.category)
+    }
+    return .all
   }
 
-  /// Confirmation text naming the clear scope and item count, with
-  /// pinned items called out as preserved (except clear-all).
-  /// Called from the confirmation dialog on the main actor.
+  /// Confirmation text naming the clear scope and item count, with pinned
+  /// items called out as preserved (except clear-all). Called from the
+  /// confirmation dialog on the main actor.
   static func clearConfirmationMessage(includePinned: Bool) -> String {
     MainActor.assumeIsolated {
-      let board = includePinned ? nil : activeBoard()
-      let scope = AppState.shared.history.clearScope(board: board, includePinned: includePinned)
-      if scope.includesPinned {
+      let scope: ClearScope = includePinned ? .allIncludingPinned : activeScope()
+      let info = AppState.shared.history.clearScope(scope: scope)
+      if info.includesPinned {
         return String(
           format: NSLocalizedString("clear_all_alert_message_format", comment: ""),
-          scope.count
+          info.count
         )
       }
-      if let boardName = scope.boardName {
+      switch scope {
+      case .pinboard:
         return String(
           format: NSLocalizedString("clear_board_alert_message_format", comment: ""),
-          boardName,
-          scope.count,
-          scope.pinnedPreserved
+          info.scopeName ?? "",
+          info.count,
+          info.pinnedPreserved
+        )
+      case .category:
+        return String(
+          format: NSLocalizedString("clear_category_alert_message_format", comment: ""),
+          info.scopeName ?? "",
+          info.count,
+          info.pinnedPreserved
+        )
+      default:
+        return String(
+          format: NSLocalizedString("clear_alert_message_format", comment: ""),
+          info.count,
+          info.pinnedPreserved
         )
       }
-      return String(
-        format: NSLocalizedString("clear_alert_message_format", comment: ""),
-        scope.count,
-        scope.pinnedPreserved
-      )
     }
   }
 }
