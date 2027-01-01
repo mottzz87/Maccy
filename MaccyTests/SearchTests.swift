@@ -262,6 +262,71 @@ extension SharedStateTests {
       #expect(Search().match(string: "", titles: titles, limit: 5).count == 5)
     }
 
+    // ISS-474 / T-1234: exact search can collect the complete hit-index list
+    // and narrow it incrementally; the narrowed result must equal a full scan.
+    @Test("Exact search collects full hit list and narrows incrementally")
+    func incrementalExactMatchesFullScan() {
+      let titles = [
+        "alpha beta", "alphabet", "alp", "beta alpha", "gamma",
+        "xalpha", "alpha", "alpaca"
+      ]
+      let full = SearchEngine.run(
+        string: "alpha", titles: titles, mode: .exact, limit: 2, collectAllHits: true
+      )
+      #expect(full.matches.count == 2)
+      #expect(full.fullHits == [0, 1, 3, 5, 6])
+      #expect(full.hitCount == 5)
+      #expect(full.incremental == false)
+
+      guard let hits = full.fullHits else {
+        Issue.record("exact search did not collect full hits")
+        return
+      }
+      let narrowed = SearchEngine.run(
+        string: "alphab", titles: titles, mode: .exact,
+        candidates: hits, limit: 2, collectAllHits: true
+      )
+      let direct = SearchEngine.run(
+        string: "alphab", titles: titles, mode: .exact, limit: 2, collectAllHits: true
+      )
+      #expect(narrowed.incremental == true)
+      #expect(narrowed.matches == direct.matches)
+      #expect(narrowed.fullHits == direct.fullHits)
+      #expect(narrowed.hitCount == direct.hitCount)
+    }
+
+    // ISS-474 / T-1234: mixed mode must still fall back to regex / fuzzy over
+    // the whole history when the narrowed candidate set has no substring hit.
+    @Test("Mixed search falls back when narrowed set is empty")
+    func mixedIncrementalFallback() {
+      let titles = ["alpha", "beta", "a-b", "zzz"]
+      let first = SearchEngine.run(
+        string: "a", titles: titles, mode: .mixed, limit: 10, collectAllHits: true
+      )
+      #expect(first.fullHits == [0, 1, 2])
+      let widened = SearchEngine.run(
+        string: "^a.*", titles: titles, mode: .mixed,
+        candidates: first.fullHits, limit: 10, collectAllHits: true
+      )
+      let direct = SearchEngine.run(
+        string: "^a.*", titles: titles, mode: .mixed, limit: 10, collectAllHits: true
+      )
+      #expect(widened.incremental == false)
+      #expect(widened.matches == direct.matches)
+      #expect(widened.matches.count == 2)
+    }
+
+    // ISS-474 / T-1234: fuzzy scan keeps only the best `limit` matches.
+    @Test("Fuzzy search keeps top limit matches and counts all hits")
+    func fuzzyLimitTopMatches() {
+      let titles = (0..<200).map { "item \($0)" }
+      let capped = SearchEngine.run(string: "item", titles: titles, mode: .fuzzy, limit: 5)
+      let uncapped = SearchEngine.run(string: "item", titles: titles, mode: .fuzzy, limit: .max)
+      #expect(capped.matches.count == 5)
+      #expect(capped.matches == Array(uncapped.matches.prefix(5)))
+      #expect(capped.hitCount == uncapped.matches.count)
+    }
+
     private func search(_ string: String) -> [Search.SearchResult] {
       return Search().search(string: string, within: items)
     }

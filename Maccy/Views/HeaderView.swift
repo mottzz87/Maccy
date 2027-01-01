@@ -73,9 +73,14 @@ struct HeaderView: View {
   /// removed at the owner's request (T-1226); nothing renders when not
   /// searching, giving the category/tag strip the full header width.
   private var scopePill: some View {
+    // Unfiltered searches report the true hit count (paging materializes only
+    // the visible page); category/tag-filtered views keep their filtered
+    // materialized count (ISS-474 / T-1234).
+    let filtered = stripState.category != .all || stripState.pinboardID != nil
+    let count = filtered ? stripState.visibleCount : appState.history.searchHitCount
     let text = String(
       format: NSLocalizedString("card_scope_matches_format", comment: ""),
-      stripState.visibleCount
+      count
     )
     let highlighted = true
     return Text(verbatim: text)

@@ -239,6 +239,7 @@ class NavigationManager { // swiftlint:disable:this type_body_length
 
   func highlightPrevious() {
     guard let lead = leadSelection else { return }
+    history.prepareSearchNavigation(from: lead)
 
     if let historyItem = history.firstVisibleItem(where: { $0.id == lead }) {
       if let nextItem = history.visibleItem(before: historyItem) {
@@ -259,6 +260,7 @@ class NavigationManager { // swiftlint:disable:this type_body_length
 
   func highlightNext(allowCycle: Bool = false) {
     guard let lead = leadSelection else { return }
+    history.prepareSearchNavigation(from: lead)
 
     if leadSelection == history.pasteStack?.id {
       highlightFirst()
@@ -287,6 +289,7 @@ class NavigationManager { // swiftlint:disable:this type_body_length
 
   func highlightLast() {
     guard let lead = leadSelection else { return }
+    history.prepareSearchNavigation(from: lead)
 
     if let historyItem = history.firstVisibleItem(where: { $0.id == lead }) {
       if historyItem == history.lastVisibleItem,
@@ -303,6 +306,7 @@ class NavigationManager { // swiftlint:disable:this type_body_length
   }
 
   func extendHighlightToNext() {
+    history.prepareSearchNavigation(from: leadSelection)
     if let leadSelection,
        let leadItem = history.firstVisibleItem(where: {$0.id == leadSelection}) {
       guard let nextItem = history.visibleItem(after: leadItem) else { return }
@@ -313,6 +317,7 @@ class NavigationManager { // swiftlint:disable:this type_body_length
   }
 
   func extendHighlightToPrevious() {
+    history.prepareSearchNavigation(from: leadSelection)
     if let leadSelection,
        let leadItem = history.firstVisibleItem(where: {$0.id == leadSelection}) {
       guard let nextItem = history.visibleItem(before: leadItem) else { return }
@@ -333,6 +338,7 @@ class NavigationManager { // swiftlint:disable:this type_body_length
   }
 
   func extendHighlightToLast() {
+    history.prepareSearchNavigation(from: leadSelection)
     if let leadSelection,
        let leadItem = history.firstVisibleItem(where: {$0.id == leadSelection}) {
       guard let nextItem = history.lastVisibleItem else { return }
