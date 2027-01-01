@@ -1,14 +1,18 @@
-> [!WARNING]
-> **警惕仿冒 Maccy 的虚假网站。** 恶意网站（例如 `maccyapp.net` 和 `maccyapp.com`）会分发伪装成 Maccy 的恶意软件。[**maccy.app**](https://maccy.app) 是**唯一**官方网站。
+> [!NOTE]
+> **这是 Maccy 的 mottzz87 fork**（[mottzz87/Maccy](https://github.com/mottzz87/Maccy)），
+> fork 自 [p0deje/Maccy](https://github.com/p0deje/Maccy)，感谢上游作者 Alexey Rodionov。
+> 本 fork 独立维护、与上游无隶属关系；[maccy.app](https://maccy.app) 是上游项目官网。
+> 本 fork 只从 [mottzz87/Maccy releases](https://github.com/mottzz87/Maccy/releases/latest) 下载。
+> 为兼容已有设置与系统权限，bundle identifier 保留 `org.p0deje.Maccy`。
 
-<img width="128px" src="https://maccy.app/img/maccy/Logo.png" alt="Logo" />
+<img width="128px" src="Maccy/Assets.xcassets/AppIcon.appiconset/AppIcon%20(Big%20Sur)-256w.png" alt="Logo" />
 
-# [Maccy](https://maccy.app)
+# Maccy（mottzz87 fork）
 
 [English](./README.md) | 简体中文
 
-[![Downloads](https://img.shields.io/github/downloads/p0deje/Maccy/total.svg)](https://github.com/p0deje/Maccy/releases/latest)
-[![Build Status](https://img.shields.io/bitrise/716921b669780314/master?token=3pMiCb5dpFzlO-7jTYtO3Q)](https://app.bitrise.io/app/716921b669780314)
+[![Downloads](https://img.shields.io/github/downloads/mottzz87/Maccy/total.svg)](https://github.com/mottzz87/Maccy/releases/latest)
+[![Build](https://github.com/mottzz87/Maccy/actions/workflows/build.yml/badge.svg)](https://github.com/mottzz87/Maccy/actions/workflows/build.yml)
 
 Maccy 是一款轻量级的 macOS 剪贴板管理器。它会保存你的复制历史，让你快速浏览、搜索并再次使用之前复制过的内容。
 
@@ -45,11 +49,10 @@ Maccy 支持 macOS Sonoma 14 及更高版本。
 
 ## 安装
 
-从 [releases](https://github.com/p0deje/Maccy/releases/latest) 页面下载最新版本，或使用 [Homebrew](https://brew.sh/) 安装：
+从 [mottzz87/Maccy releases](https://github.com/mottzz87/Maccy/releases/latest) 页面下载本 fork 的最新版本
+（自动打包下载说明见英文 README 末尾「自动打包下载（本 fork）」）。
 
-```sh
-brew install maccy
-```
+注意：`brew install maccy` 装的是**上游原版**，不是本 fork。
 
 ## 使用方法
 
@@ -144,18 +147,19 @@ defaults write org.p0deje.Maccy showFooter 1
 
 ## 多语言翻译
 
-应用内界面的翻译托管在 [Weblate](https://hosted.weblate.org/engage/maccy/)。
+上游项目的应用内界面翻译托管在 [Weblate](https://hosted.weblate.org/engage/maccy/)。
 你可以通过它为现有翻译提交改进建议，或为应用添加新的语言本地化。
 
 [![Translation status](https://hosted.weblate.org/widget/maccy/multi-auto.svg)](https://hosted.weblate.org/engage/maccy/)
 
 ## 开发初衷
 
-市面上已经有几十款类似的剪贴板应用，为什么还要再造一个？
-多年前从 Linux 迁移到 macOS 后，我一直想找一款像 [Parcellite](http://parcellite.sourceforge.net) 一样免费又简单的剪贴板管理器，但始终没找到。于是我决定自己写一个。
+上游 Maccy 由 Alexey Rodionov（p0deje）创建：他从 Linux 迁移到 macOS 后，想找一款像
+[Parcellite](http://parcellite.sourceforge.net) 一样免费又简单的剪贴板管理器却没找到，
+于是自己动手写了 Maccy，也借此学习 Swift 与 macOS 应用开发。感谢上游的原始工作。
 
-同时，我也希望借此学习 Swift 并熟悉 macOS 应用开发。
+本 fork 保留其轻量、键盘优先的核心，在此基础上做自己的改动（分类/标签、卡片界面、性能修复等）。
 
 ## 许可证
 
-[MIT](./LICENSE)
+[MIT](./LICENSE) —— 原始作品 © Alexey Rodionov，fork 修改 © mottzz87。

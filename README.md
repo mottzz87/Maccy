@@ -1,14 +1,19 @@
-> [!WARNING]
-> **Beware of fake websites impersonating Maccy.** Malicious sites (such as `maccyapp.net` and `maccyapp.com`) distribute malware disguised as Maccy. [**maccy.app**](https://maccy.app) is the **only** official website.
+> [!NOTE]
+> **This is the mottzz87 fork of Maccy** ([mottzz87/Maccy](https://github.com/mottzz87/Maccy)),
+> forked from [p0deje/Maccy](https://github.com/p0deje/Maccy) with thanks to the upstream
+> author Alexey Rodionov. It is maintained independently and is not affiliated with upstream;
+> [maccy.app](https://maccy.app) is the upstream project's website. Download this fork only
+> from [mottzz87/Maccy releases](https://github.com/mottzz87/Maccy/releases/latest).
+> The bundle identifier remains `org.p0deje.Maccy` for settings/permission compatibility.
 
-<img width="128px" src="https://maccy.app/img/maccy/Logo.png" alt="Logo" />
+<img width="128px" src="Maccy/Assets.xcassets/AppIcon.appiconset/AppIcon%20(Big%20Sur)-256w.png" alt="Logo" />
 
-# [Maccy](https://maccy.app)
+# Maccy (mottzz87 fork)
 
 English | [简体中文](./README.zh-CN.md)
 
-[![Downloads](https://img.shields.io/github/downloads/p0deje/Maccy/total.svg)](https://github.com/p0deje/Maccy/releases/latest)
-[![Build Status](https://img.shields.io/bitrise/716921b669780314/master?token=3pMiCb5dpFzlO-7jTYtO3Q)](https://app.bitrise.io/app/716921b669780314)
+[![Downloads](https://img.shields.io/github/downloads/mottzz87/Maccy/total.svg)](https://github.com/mottzz87/Maccy/releases/latest)
+[![Build](https://github.com/mottzz87/Maccy/actions/workflows/build.yml/badge.svg)](https://github.com/mottzz87/Maccy/actions/workflows/build.yml)
 
 Maccy is a lightweight clipboard manager for macOS. It keeps the history of what you copy
 and lets you quickly navigate, search, and use previous clipboard contents.
@@ -48,11 +53,11 @@ Looking for a Linux version? Try [Laccy](https://github.com/mlkonrad/laccy), a c
 
 ## Install
 
-Download the latest version from the [releases](https://github.com/p0deje/Maccy/releases/latest) page, or use [Homebrew](https://brew.sh/):
+Download the latest version of this fork from the
+[mottzz87/Maccy releases](https://github.com/mottzz87/Maccy/releases/latest) page
+(see also “自动打包下载（本 fork）” at the bottom of this README).
 
-```sh
-brew install maccy
-```
+Note: `brew install maccy` installs the **upstream** build, not this fork.
 
 ## Usage
 
@@ -141,23 +146,24 @@ If your shortcut produces a character (like `Option+C` → "ç"), macOS security
 
 ## Translations
 
-The translations are hosted in [Weblate](https://hosted.weblate.org/engage/maccy/).
+The upstream project's translations are hosted in [Weblate](https://hosted.weblate.org/engage/maccy/).
 You can use it to suggest changes in translations and localize the application to a new language.
 
 [![Translation status](https://hosted.weblate.org/widget/maccy/multi-auto.svg)](https://hosted.weblate.org/engage/maccy/)
 
 ## Motivation
 
-There are dozens of similar applications out there, so why build another?
-Over the past years since I moved from Linux to macOS, I struggled to find
-a clipboard manager that is as free and simple as [Parcellite](http://parcellite.sourceforge.net),
-but I couldn't. So I've decided to build one.
+Upstream Maccy was created by Alexey Rodionov (p0deje), who wanted a clipboard manager
+as free and simple as [Parcellite](http://parcellite.sourceforge.net) after moving from
+Linux to macOS, and to learn Swift/macOS development along the way. Thanks to upstream
+for the original work.
 
-Also, I wanted to learn Swift and get acquainted with macOS application development.
+This fork keeps that lightweight, keyboard-first core and adds its own changes
+(categories/tags, card UI, performance fixes, etc.) on top.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE) — original work © Alexey Rodionov, fork modifications © mottzz87.
 
 ## 自动打包下载（本 fork）
 
