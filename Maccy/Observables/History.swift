@@ -110,8 +110,12 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   /// the main actor before ISS-451 / T-1157).
   static let maxStartupWindow = 2_000
   /// Upper bound for the decorators materialized for one search. The search
-  /// itself always runs over the full history.
-  static let maxSearchResultDecorators = 1_000
+  /// itself always runs over the full history, but match collection stops
+  /// at this many results (ISS-471 / T-1228): every materialized decorator
+  /// is a SwiftData fetch on cache miss, and 1,000 of those per keystroke
+  /// was the search-render jank on a 50k library. 300 is >12 render batches
+  /// of scrolling/keyboard navigation; narrowing the query reaches the rest.
+  static let maxSearchResultDecorators = 300
   /// Rows per page while the full-history index is built.
   static let indexPageSize = 1_000
   /// Items per delete transaction while trimming / pruning.
@@ -1611,7 +1615,11 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       // materialize decorators only for the matches that can be shown
       // (ISS-451 / T-1157).
       filteredUnpinnedItems = filteredUnpinnedFromIndex(
-        from: search.match(string: searchQuery, titles: cachedIndexTitles())
+        from: search.match(
+          string: searchQuery,
+          titles: cachedIndexTitles(),
+          limit: Self.maxSearchResultDecorators
+        )
       )
     } else {
       // Index still building (first seconds after launch): search whatever is

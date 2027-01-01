@@ -245,6 +245,23 @@ extension SharedStateTests {
       }
     }
 
+    // ISS-471 / T-1228: match collection is capped at the materialization
+    // limit; the capped result must be the prefix (exact/regexp/mixed) or
+    // the best-scored prefix (fuzzy) of the uncapped result.
+    @Test("Match limit caps collection")
+    func matchLimit() {
+      let titles = (0..<1_000).map { "common title \($0)" }
+      for mode in Search.Mode.allCases {
+        Defaults[.searchMode] = mode
+        let uncapped = Search().match(string: "common", titles: titles)
+        let capped = Search().match(string: "common", titles: titles, limit: 10)
+        #expect(capped.count == 10)
+        #expect(capped == Array(uncapped.prefix(10)))
+      }
+      Defaults[.searchMode] = .exact
+      #expect(Search().match(string: "", titles: titles, limit: 5).count == 5)
+    }
+
     private func search(_ string: String) -> [Search.SearchResult] {
       return Search().search(string: string, within: items)
     }
