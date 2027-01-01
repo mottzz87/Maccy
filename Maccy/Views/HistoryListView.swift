@@ -34,19 +34,36 @@ struct HistoryListView: View {
     let unpinned = unpinnedItems
     let activeBoard = stripState.pinboardID.flatMap { pinboardStore.board(withID: $0) }
     let pinboardItems = activeBoard?.itemIDs ?? []
+    let pinboardAnchors = activeBoard?.itemAnchors ?? [:]
+    let indexGeneration = appState.history.indexGeneration
     let signature = CardListSignature(
       category: stripState.category,
       pinboardID: stripState.pinboardID,
       pinboardItems: pinboardItems,
+      pinboardAnchors: pinboardAnchors,
       query: searchQuery,
+      indexGeneration: indexGeneration,
       pinned: pinned,
       unpinned: unpinned
     )
     let items = filterCache.resolve(signature) {
-      let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
-      guard let activeBoard else { return base }
-      let members = Set(activeBoard.itemIDs)
-      return base.filter { members.contains(pinboardStore.fingerprint(for: $0)) }
+      if let activeBoard {
+        guard !searchQuery.isEmpty else {
+          // Tag filter over the WHOLE stored history (50k rows): answered from
+          // the metadata index, not just the recent render window (T-1161
+          // defect ①; ISS-453 / T-1162).
+          return appState.history.taggedItems(
+            fingerprints: Set(activeBoard.itemIDs),
+            anchors: activeBoard.itemAnchors ?? [:]
+          )
+        }
+        // Search already covers the full history through the index; the tag
+        // filter narrows those matches by content fingerprint.
+        let base = CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: .all)
+        let members = Set(activeBoard.itemIDs)
+        return base.filter { members.contains(pinboardStore.fingerprint(for: $0)) }
+      }
+      return CardListBuilder.build(pinned: pinned, unpinned: unpinned, category: stripState.category)
     }
     let taskID = StripTaskID(signature: signature, searching: stripState.isSearching)
     let pinboardKey = activeBoard.map { "\($0.id):\($0.itemIDs.joined(separator: ","))" } ?? ""
@@ -191,7 +208,10 @@ struct HistoryListView: View {
 
   private var emptyState: some View {
     VStack(spacing: 10) {
-      Text(LocalizedStringKey("card_empty_no_match"))
+      Text(LocalizedStringKey(
+        stripState.pinboardID != nil && searchQuery.isEmpty
+          ? "pinboard_empty_title" : "card_empty_no_match"
+      ))
         .font(.system(size: 13))
         .foregroundStyle(DockPalette.fgSecondary(colorScheme))
       Button {

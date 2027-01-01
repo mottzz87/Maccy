@@ -50,6 +50,7 @@ enum KeyChord: CaseIterable {
   case selectCurrentItem
   case close
   case togglePreview
+  case editTags
   case nextCategory
   case previousCategory
   case unknown
@@ -132,6 +133,8 @@ enum KeyChord: CaseIterable {
       self = .pinOrUnpin
     case (.comma, [.command]):
       self = .openPreferences
+    case (.t, [.command]):
+      self = .editTags
     case (.return, _),
          (.keypadEnter, _):
       self = .selectCurrentItem

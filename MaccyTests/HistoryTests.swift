@@ -832,6 +832,68 @@ extension SharedStateTests {
       #expect(TrayFocusPolicy.abortReason(frontmostPID: 200, ownPID: own, targetPID: nil) == nil)
     }
 
+    @Test("Tag filter covers the full history, not only the materialized window")
+    func tagFilterCoversFullHistory() async throws {
+      let total = History.maxRenderedUnpinnedItems + 5
+      Defaults[.size] = total + 10
+      var oldest: HistoryItemDecorator?
+      for index in 0..<total {
+        let item = historyItem(index == 0 ? "tagged-oldest" : "tag-item-\(index)")
+        item.firstCopiedAt = Date(timeIntervalSince1970: TimeInterval(index))
+        item.lastCopiedAt = item.firstCopiedAt
+        let decorator = history.add(item)
+        if index == 0 { oldest = decorator }
+      }
+
+      // The oldest card is outside the 500-card startup window (T-1161 defect ①).
+      #expect(history.unpinnedItems.count == History.maxRenderedUnpinnedItems)
+      #expect(!history.unpinnedItems.contains(oldest!))
+
+      // load() rebuilds the window and starts the background full-history index.
+      try await history.load()
+      for _ in 0..<200 where !history.isFullHistoryIndexReady {
+        try await Task.sleep(for: .milliseconds(25))
+      }
+      #expect(history.isFullHistoryIndexReady)
+
+      let fingerprint = PinboardStore.fingerprint(for: oldest!.item)
+      let anchor = PinboardStore.anchor(for: oldest!.item.firstCopiedAt)
+      let tagged = history.taggedItems(fingerprints: [fingerprint], anchors: [fingerprint: anchor])
+      #expect(tagged.map(\.title) == ["tagged-oldest"])
+
+      // Without an anchor (tag written by an older build) the window fallback
+      // finds nothing outside the window — documented legacy limitation.
+      let legacy = history.taggedItems(fingerprints: [fingerprint], anchors: [:])
+      #expect(legacy.isEmpty)
+      #expect(history.taggedItems(fingerprints: [], anchors: [:]).isEmpty)
+    }
+
+    @Test("Index insertion keeps sorted order without a full re-sort")
+    func indexInsertionKeepsOrder() {
+      let dates = [10.0, 30.0, 20.0, 40.0, 5.0]
+      let entries = dates.map { offset -> HistoryIndexEntry in
+        let item = historyItem("sort-\(offset)")
+        let date = Date(timeIntervalSince1970: offset)
+        return HistoryIndexEntry(
+          persistentID: item.persistentModelID,
+          title: item.title,
+          pin: nil,
+          firstCopiedAt: date,
+          lastCopiedAt: date,
+          numberOfCopies: 1
+        )
+      }
+      var sorted: [HistoryIndexEntry] = []
+      for entry in entries {
+        let position = History.insertionIndex(for: entry, in: sorted, sortBy: .firstCopiedAt)
+        sorted.insert(entry, at: position)
+      }
+      #expect(sorted.map(\.firstCopiedAt.timeIntervalSince1970) == [40, 30, 20, 10, 5])
+      // An entry equal to a boundary keeps a valid order (goes after equals).
+      let duplicate = entries[0]
+      #expect(History.insertionIndex(for: duplicate, in: sorted, sortBy: .firstCopiedAt) == 3)
+    }
+
     private func historyItem(_ value: String, persisted: Bool = true) -> HistoryItem {
       let contents = [
         HistoryItemContent(

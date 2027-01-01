@@ -44,17 +44,25 @@ nonisolated struct Pinboard: Codable, Equatable, Identifiable, Sendable {
   var name: String
   var color: PinboardColor
   var itemIDs: [String]
+  /// fingerprint → anchor (`PinboardStore.anchor(for:)`, derived from the
+  /// card's immutable `firstCopiedAt`). Added in ISS-453 / T-1162 so a tag
+  /// filter can match cards in the 50k-row full-history index by metadata
+  /// without hashing contents. Optional so data written by an older build
+  /// (no anchors) still decodes.
+  var itemAnchors: [String: String]?
 
   init(
     id: String = UUID().uuidString,
     name: String,
     color: PinboardColor,
-    itemIDs: [String] = []
+    itemIDs: [String] = [],
+    itemAnchors: [String: String]? = nil
   ) {
     self.id = id
     self.name = name
     self.color = color
     self.itemIDs = itemIDs
+    self.itemAnchors = itemAnchors
   }
 }
 
@@ -76,6 +84,14 @@ final class PinboardStore {
 
   private(set) var boards: [Pinboard] = []
 
+  /// In-memory indexes (ISS-452 / T-1160): board -> member fingerprints and
+  /// fingerprint -> board ids, so filtering and per-card tag lookup are O(1)
+  /// instead of rebuilding sets / scanning every board per card per frame.
+  @ObservationIgnored
+  private var boardFingerprintSets: [String: Set<String>] = [:]
+  @ObservationIgnored
+  private var fingerprintToBoardIDs: [String: [String]] = [:]
+
   @ObservationIgnored
   private var fingerprintCache: [ObjectIdentifier: String] = [:]
 
@@ -95,6 +111,34 @@ final class PinboardStore {
 
   init() {
     boards = Defaults[.pinboards].boards
+    rebuildIndexes()
+  }
+
+  private func rebuildIndexes() {
+    boardFingerprintSets = [:]
+    fingerprintToBoardIDs = [:]
+    for board in boards {
+      boardFingerprintSets[board.id] = Set(board.itemIDs)
+      for fingerprint in board.itemIDs {
+        fingerprintToBoardIDs[fingerprint, default: []].append(board.id)
+      }
+    }
+  }
+
+  /// Case-insensitive duplicate-name check (excluding the board being edited).
+  func isDuplicateName(_ name: String, excludingBoardID: String? = nil) -> Bool {
+    let normalized = Self.normalizedName(name).lowercased()
+    guard !normalized.isEmpty else { return false }
+    return boards.contains {
+      $0.id != excludingBoardID && $0.name.lowercased() == normalized
+    }
+  }
+
+  /// All tags attached to a card, in board order. O(1) via reverse index.
+  func boards(forFingerprint fingerprint: String) -> [Pinboard] {
+    guard let ids = fingerprintToBoardIDs[fingerprint] else { return [] }
+    let byID = Dictionary(uniqueKeysWithValues: boards.map { ($0.id, $0) })
+    return ids.compactMap { byID[$0] }
   }
 
   // MARK: - Tag CRUD
@@ -102,7 +146,7 @@ final class PinboardStore {
   @discardableResult
   func addBoard(name: String, color: PinboardColor) -> Pinboard? {
     let trimmed = Self.normalizedName(name)
-    guard !trimmed.isEmpty else { return nil }
+    guard !trimmed.isEmpty, !isDuplicateName(trimmed) else { return nil }
     let board = Pinboard(name: trimmed, color: color)
     boards.append(board)
     persist()
@@ -110,9 +154,19 @@ final class PinboardStore {
   }
 
   func renameBoard(id: String, to name: String) {
+    updateBoard(id: id, name: name, color: nil)
+  }
+
+  /// Rename and/or recolor in one edit (the editor sheet edits both).
+  func updateBoard(id: String, name: String, color: PinboardColor?) {
     let trimmed = Self.normalizedName(name)
-    guard !trimmed.isEmpty, let index = boards.firstIndex(where: { $0.id == id }) else { return }
+    guard !trimmed.isEmpty,
+          !isDuplicateName(trimmed, excludingBoardID: id),
+          let index = boards.firstIndex(where: { $0.id == id }) else { return }
     boards[index].name = trimmed
+    if let color {
+      boards[index].color = color
+    }
     persist()
   }
 
@@ -136,30 +190,58 @@ final class PinboardStore {
   }
 
   func fingerprints(forBoard id: String) -> Set<String> {
-    Set(board(withID: id)?.itemIDs ?? [])
+    boardFingerprintSets[id] ?? []
+  }
+
+  /// fingerprint → anchor map persisted with a tag (may be partial for tags
+  /// created before anchors existed).
+  func anchorMap(forBoard id: String) -> [String: String] {
+    board(withID: id)?.itemAnchors ?? [:]
   }
 
   func contains(fingerprint: String, inBoard id: String) -> Bool {
-    board(withID: id)?.itemIDs.contains(fingerprint) ?? false
+    boardFingerprintSets[id]?.contains(fingerprint) ?? false
   }
 
   func isInAnyBoard(fingerprint: String) -> Bool {
-    boards.contains { $0.itemIDs.contains(fingerprint) }
+    fingerprintToBoardIDs[fingerprint]?.isEmpty == false
   }
 
-  func assign(fingerprint: String, toBoard id: String) {
+  /// Cheap, restart-stable metadata anchor for a tagged card: microseconds since
+  /// the reference date of `firstCopiedAt`. `firstCopiedAt` survives duplicate
+  /// merges (maccy keeps the original value when the same content is copied
+  /// again) and is present in `HistoryIndexEntry`, so it can match rows of the
+  /// 50k full-history index without touching their contents.
+  nonisolated static func anchor(for date: Date) -> String {
+    String(Int64((date.timeIntervalSinceReferenceDate * 1_000_000).rounded()))
+  }
+
+  func assign(fingerprint: String, anchor: String? = nil, toBoard id: String) {
     guard let index = boards.firstIndex(where: { $0.id == id }) else { return }
     guard !boards[index].itemIDs.contains(fingerprint) else { return }
     boards[index].itemIDs.append(fingerprint)
+    if let anchor {
+      var anchors = boards[index].itemAnchors ?? [:]
+      anchors[fingerprint] = anchor
+      boards[index].itemAnchors = anchors
+    }
     persist()
   }
 
-  func toggle(fingerprint: String, inBoard id: String) {
+  func toggle(fingerprint: String, anchor: String? = nil, inBoard id: String) {
     guard let index = boards.firstIndex(where: { $0.id == id }) else { return }
     if let existing = boards[index].itemIDs.firstIndex(of: fingerprint) {
       boards[index].itemIDs.remove(at: existing)
+      var anchors = boards[index].itemAnchors ?? [:]
+      anchors.removeValue(forKey: fingerprint)
+      boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
     } else {
       boards[index].itemIDs.append(fingerprint)
+      if let anchor {
+        var anchors = boards[index].itemAnchors ?? [:]
+        anchors[fingerprint] = anchor
+        boards[index].itemAnchors = anchors
+      }
     }
     persist()
   }
@@ -168,6 +250,9 @@ final class PinboardStore {
     guard let index = boards.firstIndex(where: { $0.id == id }) else { return }
     guard boards[index].itemIDs.contains(fingerprint) else { return }
     boards[index].itemIDs.removeAll { $0 == fingerprint }
+    var anchors = boards[index].itemAnchors ?? [:]
+    anchors.removeValue(forKey: fingerprint)
+    boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
     persist()
   }
 
@@ -185,6 +270,12 @@ final class PinboardStore {
       let before = boards[index].itemIDs.count
       boards[index].itemIDs.removeAll { fingerprints.contains($0) }
       changed = changed || boards[index].itemIDs.count != before
+      if var anchors = boards[index].itemAnchors {
+        let anchorsBefore = anchors.count
+        anchors = anchors.filter { !fingerprints.contains($0.key) }
+        boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
+        changed = changed || boards[index].itemAnchors?.count != anchorsBefore
+      }
     }
     if changed {
       persist()
@@ -196,7 +287,14 @@ final class PinboardStore {
           let index = boards.firstIndex(where: { $0.id == id }) else { return }
     let before = boards[index].itemIDs.count
     boards[index].itemIDs.removeAll { fingerprints.contains($0) }
-    if boards[index].itemIDs.count != before {
+    var changed = boards[index].itemIDs.count != before
+    if var anchors = boards[index].itemAnchors {
+      let anchorsBefore = anchors.count
+      anchors = anchors.filter { !fingerprints.contains($0.key) }
+      boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
+      changed = changed || boards[index].itemAnchors?.count != anchorsBefore
+    }
+    if changed {
       persist()
     }
   }
@@ -210,6 +308,12 @@ final class PinboardStore {
       let before = boards[index].itemIDs.count
       boards[index].itemIDs.removeAll { !fingerprints.contains($0) }
       changed = changed || boards[index].itemIDs.count != before
+      if var anchors = boards[index].itemAnchors {
+        let anchorsBefore = anchors.count
+        anchors = anchors.filter { fingerprints.contains($0.key) }
+        boards[index].itemAnchors = anchors.isEmpty ? nil : anchors
+        changed = changed || boards[index].itemAnchors?.count != anchorsBefore
+      }
     }
     if changed {
       persist()
@@ -263,6 +367,7 @@ final class PinboardStore {
   // MARK: - Persistence
 
   private func persist() {
+    rebuildIndexes()
     Defaults[.pinboards] = PinboardData(boards: boards)
   }
 

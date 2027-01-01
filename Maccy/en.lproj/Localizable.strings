@@ -95,3 +95,8 @@
 "pinboard_color_purple" = "Purple";
 "pinboard_color_pink" = "Pink";
 "pinboard_color_gray" = "Gray";
+"pinboard_add_label" = "Tag";
+"pinboard_duplicate_name" = "A tag with this name already exists";
+"pinboard_tag_action" = "Tags";
+"pinboard_new_board" = "New Tag…";
+"pinboard_empty_title" = "No cards in this tag yet";
