@@ -805,11 +805,13 @@ extension SharedStateTests {
     func trayFocusPolicyTiming() {
       #expect(!TrayFocusPolicy.requestsKeyOnOpen)
       #expect(!TrayFocusPolicy.canBecomeMain)
-      #expect((80...120).contains(TrayFocusPolicy.focusSettleMilliseconds))
+      #expect((35...50).contains(TrayFocusPolicy.focusSettleMilliseconds))
       #expect(TrayFocusPolicy.restoreTimeoutMilliseconds == 500)
       #expect(TrayFocusPolicy.restorePollIntervalMilliseconds > 0)
-      // Not the same-frame 35 ms wait the pre-T-1150 code used.
+      // Above the same-frame 35 ms wait the pre-T-1150 code used, but no
+      // longer a perceptible beat (ISS-480 / T-1245).
       #expect(TrayFocusPolicy.focusSettleMilliseconds > 35)
+      #expect(TrayFocusPolicy.restorePollIntervalMilliseconds <= 5)
     }
 
     @Test("Tray focus policy restores activation only when the target is not frontmost")

@@ -5,7 +5,7 @@ import Sauce
 import os
 
 /// How long auto-paste waits for the target app to restore keyboard focus
-/// after the popup closes (ISS-446 / T-1152).
+/// after the popup closes (ISS-446 / T-1152, ISS-480 / T-1245).
 ///
 /// Owner testing (2026-12-31): auto-paste works in native apps but not in
 /// browser web-page inputs. The browser process becomes active/frontmost
@@ -14,6 +14,15 @@ import os
 /// ⌘V before the input was focused again and the paste was lost. Browsers
 /// therefore get a longer minimum settle plus Accessibility polling for a
 /// focused element; native apps keep the original fast path.
+///
+/// Owner testing (2027-01-02): that settle ran on *every* paste, so content
+/// appeared a beat late even in the normal flow where the non-activating
+/// dock never took key-window status and the target input never lost focus
+/// at all. The settle now only applies when focus was actually stolen
+/// (panel was key / Maccy active / target not frontmost); otherwise ⌘V is
+/// posted immediately. When focus does need restoring, the browser minimum
+/// is 150 ms with 10 ms Accessibility polling (focus evidence, not a blind
+/// 350 ms wait).
 enum PasteFocusPolicy {
   /// Bundle IDs of browsers whose web inputs restore focus slowly.
   static let browserBundleIdentifiers: Set<String> = [
@@ -42,10 +51,23 @@ enum PasteFocusPolicy {
       || lowered.contains("firefox") || lowered.contains("safari")
   }
 
-  /// Minimum wait after the target is active/frontmost before posting ⌘V.
+  /// Minimum wait after the target is active/frontmost before posting ⌘V,
+  /// when focus was stolen and has to be restored first.
   static func minimumSettleMilliseconds(bundleIdentifier: String?) -> Int {
-    isBrowser(bundleIdentifier: bundleIdentifier) ? 350 : 35
+    isBrowser(bundleIdentifier: bundleIdentifier) ? 150 : 35
   }
+
+  /// Settle before posting ⌘V. Zero when the dock never took focus (panel
+  /// never key, Maccy never active, target stayed frontmost): the input
+  /// kept focus the whole time, so waiting only adds perceived latency
+  /// (ISS-480 / T-1245). The restore settle applies only after an actual
+  /// activation hand-back.
+  static func settleMilliseconds(bundleIdentifier: String?, focusWasStolen: Bool) -> Int {
+    focusWasStolen ? minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier) : 0
+  }
+
+  /// Accessibility focus poll cadence for browsers restoring focus.
+  static let browserFocusPollIntervalMilliseconds = 10
 
   /// Longest Accessibility focus polling for browsers before pasting anyway.
   static let browserFocusPollTimeoutMilliseconds = 900
@@ -204,10 +226,11 @@ class Clipboard {
   /// non-deprecated `activate(options: [])` instead of the deprecated
   /// `.activateIgnoringOtherApps` option that the system can ignore.
   ///
-  /// The target must really be `frontmostApplication` (polled up to 500 ms)
-  /// and is then given a 100 ms settle so its key window / first responder (the
-  /// user's input field) is restored before ⌘V is posted — never in the same
-  /// runloop turn as the activation, and never into Maccy itself.
+  /// The target must really be `frontmostApplication` (polled up to 500 ms).
+  /// A settle is paid only when activation had to be handed back, so its key
+  /// window / first responder (the user's input field) is restored before ⌘V
+  /// is posted; when focus was never stolen ⌘V posts immediately
+  /// (ISS-480 / T-1245), and never into Maccy itself.
   ///
   /// Every step is logged on the `AutoPaste` channel (see `AutoPasteLog`).
   @MainActor
@@ -261,11 +284,16 @@ class Clipboard {
           try? await Task.sleep(for: .milliseconds(TrayFocusPolicy.restorePollIntervalMilliseconds))
           waitedMilliseconds += TrayFocusPolicy.restorePollIntervalMilliseconds
         }
-        // 3. Settle: let the target app's key window / first responder (the
-        //    user's input) come back before ⌘V. Native apps wait the T-1150
-        //    focus settle (100 ms); browsers additionally wait until
-        //    Accessibility reports a focused non-window element (T-1152).
-        let settleMilliseconds = await Self.waitForFocusRestore(target: target)
+        // 3. Settle: only when focus was actually stolen (activation had to
+        //    be handed back). In the normal non-key dock flow the target
+        //    input never lost focus, so ⌘V posts immediately instead of
+        //    after a blind 100/350 ms wait (ISS-480 / T-1245). When focus
+        //    does need restoring, native apps wait the focus settle and
+        //    browsers additionally wait until Accessibility reports a
+        //    focused non-window element (T-1152).
+        let settleMilliseconds = await Self.waitForFocusRestore(
+          target: target, focusWasStolen: mustRestoreActivation
+        )
         waitedMilliseconds += settleMilliseconds
       } else {
         // Unknown target: give AppKit a runloop turn to restore the previous
@@ -275,36 +303,47 @@ class Clipboard {
       }
 
       let frontmostAfter = NSWorkspace.shared.frontmostApplication
+      // No Accessibility query here: it is synchronous IPC into the target
+      // (up to the messaging timeout) and only fed this log line, adding
+      // latency right before ⌘V (ISS-480 / T-1245). The browser restore
+      // path already logs the focused role it polled.
       AutoPasteLog.logger.notice(
-        "afterClose target=\(TrayFocusPolicy.describe(target), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmostAfter), privacy: .public) yieldCalled=\(yieldCalled, privacy: .public) activateResult=\(Self.describe(activateResult), privacy: .public) waitedMs=\(waitedMilliseconds, privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public) focusedRole=\(Accessibility.focusedElementRole(processIdentifier: frontmostAfter?.processIdentifier) ?? "nil", privacy: .public)"
+        "afterClose target=\(TrayFocusPolicy.describe(target), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmostAfter), privacy: .public) yieldCalled=\(yieldCalled, privacy: .public) activateResult=\(Self.describe(activateResult), privacy: .public) waitedMs=\(waitedMilliseconds, privacy: .public) focusWasStolen=\(mustRestoreActivation, privacy: .public) maccyActive=\(NSApp.isActive, privacy: .public) panelClosed=\(AppState.shared.popup.isClosed(), privacy: .public)"
       )
       self?.paste(source: source, targetPID: targetPID)
     }
   }
 
   /// Waits for `target` to restore keyboard focus after activation.
-  /// Returns the milliseconds waited. Native apps wait the T-1150 focus
-  /// settle (`TrayFocusPolicy.focusSettleMilliseconds`, 100 ms). Browsers:
-  /// at least `PasteFocusPolicy.minimumSettleMilliseconds`, then until
+  /// Returns the milliseconds waited. Zero when focus was never stolen
+  /// (ISS-480 / T-1245 fast path). Otherwise native apps wait the focus
+  /// settle (`TrayFocusPolicy.focusSettleMilliseconds`). Browsers: at
+  /// least `PasteFocusPolicy.minimumSettleMilliseconds`, then until
   /// Accessibility reports a focused non-window element or the poll timeout
   /// expires — whichever comes first after the minimum (T-1152). If
   /// Accessibility cannot be queried at all, the minimum settle alone is used.
   @MainActor
-  private static func waitForFocusRestore(target: NSRunningApplication) async -> Int {
+  private static func waitForFocusRestore(
+    target: NSRunningApplication, focusWasStolen: Bool
+  ) async -> Int {
     let bundleIdentifier = target.bundleIdentifier
-    let minimum = PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier)
+    let minimum = PasteFocusPolicy.settleMilliseconds(
+      bundleIdentifier: bundleIdentifier, focusWasStolen: focusWasStolen
+    )
+    guard focusWasStolen else { return 0 }
     guard PasteFocusPolicy.isBrowser(bundleIdentifier: bundleIdentifier) else {
       let settle = max(minimum, TrayFocusPolicy.focusSettleMilliseconds)
       try? await Task.sleep(for: .milliseconds(settle))
       return settle
     }
     let timeout = PasteFocusPolicy.browserFocusPollTimeoutMilliseconds
+    let pollInterval = PasteFocusPolicy.browserFocusPollIntervalMilliseconds
     var elapsed = 0
     var focusedRole: String?
     var axError = AXError.success
     while elapsed < timeout {
-      try? await Task.sleep(for: .milliseconds(25))
-      elapsed += 25
+      try? await Task.sleep(for: .milliseconds(pollInterval))
+      elapsed += pollInterval
       if target.isTerminated { break }
       (focusedRole, axError) = focusedElementRole(processIdentifier: target.processIdentifier)
       if elapsed >= minimum {
@@ -322,8 +361,9 @@ class Clipboard {
   @MainActor
   private static func focusedElementRole(processIdentifier: pid_t) -> (role: String?, error: AXError) {
     let application = AXUIElementCreateApplication(processIdentifier)
-    // Never let a hung target stall the paste.
-    AXUIElementSetMessagingTimeout(application, 0.1)
+    // Never let a hung target stall the paste (30 ms bounds each poll;
+    // the loop retries until the overall timeout).
+    AXUIElementSetMessagingTimeout(application, 0.03)
     var focused: CFTypeRef?
     let error = AXUIElementCopyAttributeValue(
       application, kAXFocusedUIElementAttribute as CFString, &focused
@@ -377,12 +417,13 @@ class Clipboard {
     let ownPID = ProcessInfo.processInfo.processIdentifier
     let trusted = Accessibility.isTrusted
     let frontmost = NSWorkspace.shared.frontmostApplication
-    let focusedRole = Accessibility.focusedElementRole(processIdentifier: frontmost?.processIdentifier)
+    // No Accessibility focused-element query on the paste path: synchronous
+    // IPC into the target only fed log lines and delayed ⌘V (ISS-480).
     Self.pasteLogger.info(
       """
       Paste attempt: trusted=\(trusted, privacy: .public) \
       frontmost=\(frontmost?.bundleIdentifier ?? "nil", privacy: .public) \
-      pid=\(frontmost?.processIdentifier ?? -1, privacy: .public) focusedRole=\(focusedRole ?? "nil", privacy: .public)
+      pid=\(frontmost?.processIdentifier ?? -1, privacy: .public)
       """
     )
 
@@ -393,7 +434,7 @@ class Clipboard {
       frontmostPID: frontmost?.processIdentifier, ownPID: ownPID, targetPID: targetPID
     ) {
       AutoPasteLog.logger.warning(
-        "pasteAborted source=\(source.rawValue, privacy: .public) reason=\(reason, privacy: .public) target=\(TrayFocusPolicy.describePID(targetPID), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmost), privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) focusedRole=\(focusedRole ?? "nil", privacy: .public) clipboardWritten=true"
+        "pasteAborted source=\(source.rawValue, privacy: .public) reason=\(reason, privacy: .public) target=\(TrayFocusPolicy.describePID(targetPID), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmost), privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) clipboardWritten=true"
       )
       Self.pasteLogger.warning("Paste aborted: \(reason, privacy: .public); ⌘V was not posted")
       return false
@@ -448,7 +489,7 @@ class Clipboard {
     }
     // Log right before posting, so the evidence describes what ⌘V was sent to.
     AutoPasteLog.logger.notice(
-      "pasteDispatched source=\(source.rawValue, privacy: .public) keyCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) target=\(TrayFocusPolicy.describePID(targetPID), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmost), privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) focusedRole=\(focusedRole ?? "nil", privacy: .public) tap=cghidEventTap"
+      "pasteDispatched source=\(source.rawValue, privacy: .public) keyCode=\(vCode, privacy: .public) flags=\(cmdFlag.rawValue, privacy: .public) target=\(TrayFocusPolicy.describePID(targetPID), privacy: .public) frontmost=\(TrayFocusPolicy.describe(frontmost), privacy: .public) axTrusted=\(Accessibility.isAXTrusted, privacy: .public) postEventAccess=\(Accessibility.canPostEvents, privacy: .public) tap=cghidEventTap"
     )
     for event in events {
       event?.post(tap: .cghidEventTap)
