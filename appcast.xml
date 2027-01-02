@@ -6,7 +6,7 @@
     <description>Most recent changes with links to updates for the mottzz87 fork of Maccy.</description>
     <language>en</language>
     <item>
-      <title>3.0.95</title>
+      <title>3.0.99</title>
       <description>
         <![CDATA[
           <ul>
@@ -15,15 +15,15 @@
           </ul>
         ]]>
       </description>
-      <pubDate>Sat, 02 Jan 2027 02:10:04 GMT</pubDate>
-      <releaseNotesLink>https://github.com/mottzz87/Maccy/releases/tag/v3.0.95</releaseNotesLink>
+      <pubDate>Sat, 02 Jan 2027 03:49:17 GMT</pubDate>
+      <releaseNotesLink>https://github.com/mottzz87/Maccy/releases/tag/v3.0.99</releaseNotesLink>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/mottzz87/Maccy/releases/download/v3.0.95/Maccy-3.0.95.zip"
-        sparkle:version="10095"
-        sparkle:shortVersionString="3.0.95"
-        sparkle:edSignature="2zijKHf5NIDUmQ4G4bo6CqVlIRW8SNkfRS1ekMxwn86F+zdgtb6tXCYhRcNyLoHMWMq/oYUPkI2jRhsH/2dRDQ=="
-        length="7134666"
+        url="https://github.com/mottzz87/Maccy/releases/download/v3.0.99/Maccy-3.0.99.zip"
+        sparkle:version="10099"
+        sparkle:shortVersionString="3.0.99"
+        sparkle:edSignature="SWxEDJ/GN+afXous0yM+dLN31aNG2ZdlpJgvJ4Mfy7hxgPoppVsnqX0rRNYZILK16sd3BcUgxfQtqVwr140zCw=="
+        length="7192859"
         type="application/octet-stream"
       />
     </item>
