@@ -282,7 +282,7 @@ extension SharedStateTests {
         "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser.Browser"
       ] {
         #expect(PasteFocusPolicy.isBrowser(bundleIdentifier: bundleIdentifier))
-        #expect(PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier) >= 300)
+        #expect(PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: bundleIdentifier) == 150)
       }
       // Chromium/Firefox/Safari variants not in the explicit list.
       #expect(PasteFocusPolicy.isBrowser(bundleIdentifier: "com.example.ChromeFork"))
@@ -296,6 +296,18 @@ extension SharedStateTests {
       }
       #expect(!PasteFocusPolicy.isBrowser(bundleIdentifier: nil))
       #expect(PasteFocusPolicy.minimumSettleMilliseconds(bundleIdentifier: nil) == 35)
+    }
+
+    // ISS-480 / T-1245: when the dock never stole focus, no settle is paid
+    // at all; the restore settle only applies after an activation hand-back.
+    @Test("Paste focus policy pays no settle when focus was never stolen")
+    func pasteFocusPolicyNoSettleWhenFocusKept() {
+      #expect(PasteFocusPolicy.settleMilliseconds(bundleIdentifier: "com.google.Chrome", focusWasStolen: false) == 0)
+      #expect(PasteFocusPolicy.settleMilliseconds(bundleIdentifier: "com.apple.TextEdit", focusWasStolen: false) == 0)
+      #expect(PasteFocusPolicy.settleMilliseconds(bundleIdentifier: nil, focusWasStolen: false) == 0)
+      #expect(PasteFocusPolicy.settleMilliseconds(bundleIdentifier: "com.google.Chrome", focusWasStolen: true) == 150)
+      #expect(PasteFocusPolicy.settleMilliseconds(bundleIdentifier: "com.apple.TextEdit", focusWasStolen: true) == 35)
+      #expect(PasteFocusPolicy.browserFocusPollIntervalMilliseconds <= 10)
     }
 
     @Test("Paste focus policy window-only roles do not prove input focus")

@@ -25,12 +25,15 @@ enum TrayFocusPolicy {
   /// The dock is an auxiliary panel, never a main window.
   static let canBecomeMain = false
   /// Poll interval while waiting for the target app to become frontmost again.
-  static let restorePollIntervalMilliseconds = 20
+  /// 5 ms keeps activation quantization imperceptible (ISS-480 / T-1245).
+  static let restorePollIntervalMilliseconds = 5
   /// Upper bound for the wait for `frontmostApplication == target`.
   static let restoreTimeoutMilliseconds = 500
   /// Extra time after the target is frontmost for its key window / first
   /// responder (the user's input field) to come back before ⌘V is posted.
-  static let focusSettleMilliseconds = 100
+  /// Only paid when focus was actually stolen; 40 ms covers native first
+  /// responder restore without a perceptible beat (ISS-480 / T-1245).
+  static let focusSettleMilliseconds = 40
   /// Settle used when the target app is unknown.
   static let unknownTargetSettleMilliseconds = 60
 
