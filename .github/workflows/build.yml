@@ -144,14 +144,17 @@ jobs:
           IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
             | sed -nE 's/.*"(Developer ID Application:[^"]+)".*/\1/p' | head -1)"
           if [[ -z "$IDENTITY" ]]; then
-            echo "::error::no Developer ID Application identity in imported certificate"
-            security find-identity -p codesigning "$KEYCHAIN" || true
+            # 现有 secret 实为 Apple Development 证书（2027-01-02 实测），
+            # 无 Developer ID 时用它签名：身份稳定、辅助功能授权不失效；
+            # 换上 Developer ID 证书后自动优先用 Developer ID。
+            IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+              | sed -nE 's/.*"(Apple Development:[^"]+)".*/\1/p' | head -1)"
+            [[ -n "$IDENTITY" ]] && \
+              echo "::warning::no Developer ID Application identity; signing with $IDENTITY (not notarizable for distribution)"
+          fi
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::error::no codesigning identity in imported certificate"
             security find-identity -v -p codesigning "$KEYCHAIN" || true
-            security find-certificate -a "$KEYCHAIN" 2>/dev/null \
-              | grep -E '"labl"|"subj"' || true
-            # 身份清单发 annotation 便于 API 侧诊断（只有证书名，无密钥材料）
-            security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null \
-              | while IFS= read -r line; do echo "::notice::identity: $line"; done
             exit 1
           fi
           echo "Signing identity: $IDENTITY"
@@ -182,9 +185,9 @@ jobs:
             --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$APP"
           codesign --verify --deep --strict "$APP" && echo "codesign verify OK"
           codesign -dvvv "$APP" 2>&1 | grep -E "^(Authority|TeamIdentifier|flags|Timestamp)" || true
-          AUTHORITY="$(codesign -dvvv "$APP" 2>&1 | sed -nE 's/^Authority=(Developer ID Application:.*)/\1/p' | head -1)"
-          [[ -n "$AUTHORITY" ]] || { echo "::error::app not signed with Developer ID Application"; exit 1; }
-          echo "Developer ID signed: $AUTHORITY"
+          AUTHORITY="$(codesign -dvvv "$APP" 2>&1 | sed -nE 's/^Authority=(.*)/\1/p' | head -1)"
+          [[ "$AUTHORITY" == "$IDENTITY" ]] || { echo "::error::Authority '$AUTHORITY' != identity '$IDENTITY'"; exit 1; }
+          echo "Certificate signed: $AUTHORITY"
           # 未公证时 spctl 会拒绝，只报告不拦截发版
           spctl --assess --type execute --verbose "$APP" || \
             echo "::warning::spctl assessment failed (expected until notarized)"
