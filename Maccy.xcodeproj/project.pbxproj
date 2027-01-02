@@ -144,6 +144,7 @@
 		A1150000000000000000B001 /* SmartCategoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F001 /* SmartCategoryStore.swift */; };
 		A1150000000000000000B002 /* CategoryBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F002 /* CategoryBarView.swift */; };
 		A1150000000000000000B003 /* CategorySettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F003 /* CategorySettingsPane.swift */; };
+		A1160000000000000000B001 /* SettingsWindowShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1160000000000000000F001 /* SettingsWindowShell.swift */; };
 		A1150000000000000000B004 /* SmartCategoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1150000000000000000F004 /* SmartCategoryTests.swift */; };
 		A1160000000000000000B004 /* BrandingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1160000000000000000F004 /* BrandingTests.swift */; };
 		A1237000000000000000B002 /* ExternalConfigTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1237000000000000000F002 /* ExternalConfigTests.swift */; };
@@ -540,6 +541,7 @@
 		A1150000000000000000F001 /* SmartCategoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCategoryStore.swift; sourceTree = "<group>"; };
 		A1150000000000000000F002 /* CategoryBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryBarView.swift; sourceTree = "<group>"; };
 		A1150000000000000000F003 /* CategorySettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySettingsPane.swift; sourceTree = "<group>"; };
+		A1160000000000000000F001 /* SettingsWindowShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowShell.swift; sourceTree = "<group>"; };
 		A1150000000000000000F004 /* SmartCategoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartCategoryTests.swift; sourceTree = "<group>"; };
 		A1160000000000000000F004 /* BrandingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; lineEnding = 0; path = BrandingTests.swift; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.swift; };
 		A1237000000000000000F002 /* ExternalConfigTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalConfigTests.swift; sourceTree = "<group>"; };
@@ -755,6 +757,7 @@
 				DA689FC32C1CF0F00009B887 /* AppearanceSettingsPane.swift */,
 				DA689FCD2C1DEE570009B887 /* AppearanceSettings.strings */,
 				A1150000000000000000F003 /* CategorySettingsPane.swift */,
+				A1160000000000000000F001 /* SettingsWindowShell.swift */,
 				DAA5ACB12C1B3F8800B58513 /* GeneralSettingsPane.swift */,
 				DAA5ACB32C1B803000B58513 /* GeneralSettings.strings */,
 				DA9C3C632C20E1E80056795D /* IgnoreSettingsPane */,
@@ -1224,6 +1227,7 @@
 				A1150000000000000000B001 /* SmartCategoryStore.swift in Sources */,
 				A1150000000000000000B002 /* CategoryBarView.swift in Sources */,
 				A1150000000000000000B003 /* CategorySettingsPane.swift in Sources */,
+				A1160000000000000000B001 /* SettingsWindowShell.swift in Sources */,
 				A1140000000000000000B002 /* PinboardBarView.swift in Sources */,
 				A1140000000000000000B003 /* HistoryCardDrag.swift in Sources */,
 				A1239000000000000000B001 /* TagReorder.swift in Sources */,

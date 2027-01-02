@@ -1,10 +1,9 @@
 import Defaults
 import SwiftUI
 
-/// Settings → Categories: a grouped-card redesign with a short intro, a tidy
-/// two-column switch grid for the built-in default categories, aligned sliders
-/// for the secret-detection thresholds, and rounded row cards for the custom
-/// classification rules (with the primary Add Rule button in the section bar).
+/// Settings → Categories (ISS-488 / T-1257 / T-1260):
+/// Unified soft-rounded Apple HIG layout with all secondary labels & footnotes
+/// removed so the grid, pills, aligned sliders, and rule rows speak for themselves.
 struct CategorySettingsPane: View {
   @Environment(\.colorScheme) private var colorScheme
   @State private var store = SmartCategoryStore.shared
@@ -12,82 +11,45 @@ struct CategorySettingsPane: View {
   @State private var editingRule: RuleEditorTarget?
   @State private var applyResult: String?
 
-  /// All built-in categories including 「全部」 in the shared persisted
-  /// display order (hidden ones keep their slot): every default category can
-  /// be renamed here (T-1226); only non-`.all` ones can be hidden. The order
-  /// is read-only in Settings and mirrors reordering done in the header bar
-  /// (T-1239 / T-1243).
   private var builtInCategories: [CardCategory] {
     store.orderedCategories
   }
 
   var body: some View {
-    ScrollView(.vertical, showsIndicators: true) {
-      VStack(alignment: .leading, spacing: 22) {
-        header
-        defaultCategoriesSection
-        pinboardsSection
-        secretSection
-        rulesSection
-      }
-      .padding(.horizontal, 28)
-      .padding(.top, 22)
-      .padding(.bottom, 28)
-      .frame(maxWidth: .infinity, alignment: .leading)
+    VStack(alignment: .leading, spacing: 18) {
+      defaultCategoriesSection
+      pinboardsSection
+      secretSection
+      rulesSection
     }
-    .frame(width: 700, height: 580)
     .sheet(item: $editingRule) { target in
       RuleEditorView(target: target, store: store, pinboardStore: pinboardStore)
     }
   }
 
-  // MARK: Header
-
-  private var header: some View {
-    HStack(alignment: .center, spacing: 12) {
-      Image(systemName: "square.grid.2x2.fill")
-        .font(.system(size: 17, weight: .semibold))
-        .foregroundStyle(DockPalette.categoryDot(.all))
-        .frame(width: 38, height: 38)
-        .background(
-          DockPalette.categoryDot(.all).opacity(0.14),
-          in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-      VStack(alignment: .leading, spacing: 3) {
-        Text("category_settings_title")
-          .font(.system(size: 20, weight: .bold))
-        Text("category_settings_page_subtitle")
-          .font(.system(size: 12))
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      Spacer(minLength: 0)
-    }
-  }
-
-  private func sectionTitle(_ titleKey: LocalizedStringKey, systemImage: String) -> some View {
-    HStack(spacing: 7) {
-      Image(systemName: systemImage)
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(.secondary)
-        .frame(width: 16)
-      Text(titleKey)
-        .font(.system(size: 13, weight: .semibold))
-    }
-  }
-
-  // MARK: Default categories
+  // MARK: Default categories (real 7 CardCategory items; .all always on)
 
   private var defaultCategoriesSection: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      sectionTitle("category_settings_builtin_title", systemImage: "square.grid.2x2")
-      VStack(alignment: .leading, spacing: 14) {
+    VStack(alignment: .leading, spacing: 8) {
+      SettingsSectionHeader(
+        "category_settings_builtin_title",
+        trailing: AnyView(
+          Button("category_settings_reset_defaults") {
+            store.resetDefaultCategorySettings()
+          }
+          .buttonStyle(.bordered)
+          .buttonBorderShape(.capsule)
+          .controlSize(.small)
+        )
+      )
+
+      SettingsCard(padding: 12) {
         LazyVGrid(
           columns: [
-            GridItem(.flexible(minimum: 200), spacing: 10),
-            GridItem(.flexible(minimum: 200), spacing: 10)
+            GridItem(.flexible(minimum: 180), spacing: 9),
+            GridItem(.flexible(minimum: 180), spacing: 9)
           ],
-          spacing: 10
+          spacing: 9
         ) {
           ForEach(builtInCategories) { category in
             CategoryToggleCard(
@@ -104,65 +66,34 @@ struct CategorySettingsPane: View {
             )
           }
         }
-
-        Divider()
-
-        HStack(spacing: 5) {
-          Image(systemName: "info.circle")
-            .font(.system(size: 10, weight: .semibold))
-          Text("tag_reorder_hint")
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-          Spacer(minLength: 0)
-        }
-
-        HStack(alignment: .top, spacing: 12) {
-          Text("category_settings_builtin_footnote")
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-          Spacer(minLength: 8)
-          Button("category_settings_reset_defaults") {
-            store.resetDefaultCategorySettings()
-          }
-          .controlSize(.small)
-        }
       }
-      .modifier(SettingsCardModifier())
     }
   }
 
-  // MARK: Custom tag order
+  // MARK: Custom tags (horizontal pill flow mirroring header order)
 
-  /// Custom tag list in the same persisted order as the header tag bar
-  /// (ISS-477 / T-1239). Read-only here (T-1243): tags are reordered by
-  /// dragging on the header bar, and this list mirrors `PinboardStore.boards`
-  /// live.
   private var pinboardsSection: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      sectionTitle("pinboard_settings_title", systemImage: "tag")
-      VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 8) {
+      SettingsSectionHeader("pinboard_settings_title")
+      SettingsCard(padding: 12) {
         if pinboardStore.boards.isEmpty {
           Text("pinboard_settings_empty")
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
         } else {
-          VStack(spacing: 6) {
-            ForEach(pinboardStore.boards) { board in
-              PinboardOrderRow(board: board)
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+              ForEach(pinboardStore.boards) { board in
+                PinboardPill(board: board)
+              }
             }
+            .padding(.vertical, 2)
           }
-          .animation(.easeInOut(duration: 0.16), value: pinboardStore.boards.map(\.id))
+          .animation(.spring(response: 0.24, dampingFraction: 0.8), value: pinboardStore.boards.map(\.id))
         }
-
-        Text("pinboard_settings_footnote")
-          .font(.system(size: 11))
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
       }
-      .modifier(SettingsCardModifier())
     }
   }
 
@@ -183,41 +114,36 @@ struct CategorySettingsPane: View {
   }
 
   private var secretSection: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      sectionTitle("category_settings_secret_title", systemImage: "key.horizontal")
-      VStack(alignment: .leading, spacing: 16) {
-        thresholdRow(
-          labelKey: "category_settings_secret_min_length_label",
-          valueText: String(
-            format: NSLocalizedString("category_settings_secret_length_value_format", comment: ""),
-            store.settings.secretMinLength
-          ),
-          value: lengthBinding,
-          range: 8...128,
-          step: 1
-        )
-
-        thresholdRow(
-          labelKey: "category_settings_secret_min_entropy_label",
-          valueText: String(
-            format: NSLocalizedString("category_settings_secret_entropy_value_format", comment: ""),
-            store.settings.secretMinEntropy
-          ),
-          value: entropyBinding,
-          range: 0...8,
-          step: 0.1
-        )
-
-        Text("category_settings_secret_footnote")
-          .font(.system(size: 11))
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
+    VStack(alignment: .leading, spacing: 8) {
+      SettingsSectionHeader("category_settings_secret_title")
+      SettingsCard(padding: 14) {
+        HStack(spacing: 18) {
+          compactThreshold(
+            labelKey: "category_settings_secret_min_length_label",
+            valueText: String(
+              format: NSLocalizedString("category_settings_secret_length_value_format", comment: ""),
+              store.settings.secretMinLength
+            ),
+            value: lengthBinding,
+            range: 8...128,
+            step: 1
+          )
+          compactThreshold(
+            labelKey: "category_settings_secret_min_entropy_label",
+            valueText: String(
+              format: NSLocalizedString("category_settings_secret_entropy_value_format", comment: ""),
+              store.settings.secretMinEntropy
+            ),
+            value: entropyBinding,
+            range: 0...8,
+            step: 0.1
+          )
+        }
       }
-      .modifier(SettingsCardModifier())
     }
   }
 
-  private func thresholdRow(
+  private func compactThreshold(
     labelKey: LocalizedStringKey,
     valueText: String,
     value: Binding<Double>,
@@ -227,50 +153,54 @@ struct CategorySettingsPane: View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .firstTextBaseline) {
         Text(labelKey)
-          .font(.system(size: 12.5, weight: .medium))
-        Spacer(minLength: 8)
+          .font(.system(size: 12, weight: .medium))
+          .lineLimit(1)
+        Spacer(minLength: 6)
         Text(verbatim: valueText)
-          .font(.system(size: 12, weight: .semibold))
+          .font(.system(size: 11.5, weight: .semibold))
           .monospacedDigit()
           .foregroundStyle(.secondary)
       }
-      HStack(spacing: 8) {
-        Slider(value: value, in: range, step: step)
-        Stepper("", value: value, in: range, step: step)
-          .labelsHidden()
-          .controlSize(.small)
-      }
+      Slider(value: value, in: range, step: step)
     }
   }
 
   // MARK: Custom rules
 
   private var rulesSection: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .center, spacing: 8) {
-        sectionTitle("category_settings_rules_title", systemImage: "wand.and.stars")
-        Spacer(minLength: 8)
-        Button {
-          applyRules()
-        } label: {
-          Label("category_settings_apply_button", systemImage: "bolt.fill")
-        }
-        .controlSize(.small)
+    VStack(alignment: .leading, spacing: 8) {
+      SettingsSectionHeader(
+        "category_settings_rules_title",
+        trailing: AnyView(
+          HStack(spacing: 8) {
+            Button {
+              applyRules()
+            } label: {
+              Label("category_settings_apply_button", systemImage: "bolt.fill")
+                .font(.system(size: 11.5, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
 
-        Button {
-          editingRule = RuleEditorTarget(mode: .create)
-        } label: {
-          Label("category_settings_add_rule", systemImage: "plus")
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.small)
-      }
+            Button {
+              editingRule = RuleEditorTarget(mode: .create)
+            } label: {
+              Label("category_settings_add_rule", systemImage: "plus")
+                .font(.system(size: 11.5, weight: .semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+          }
+        )
+      )
 
-      VStack(alignment: .leading, spacing: 12) {
-        if store.settings.rules.isEmpty {
-          emptyRulesView
-        } else {
-          VStack(spacing: 8) {
+      SettingsCard(padding: 12) {
+        VStack(alignment: .leading, spacing: 8) {
+          if store.settings.rules.isEmpty {
+            emptyRulesView
+          } else {
             ForEach(store.settings.rules) { rule in
               RuleRowView(
                 rule: rule,
@@ -282,42 +212,36 @@ struct CategorySettingsPane: View {
               )
             }
           }
-        }
 
-        if let applyResult {
-          HStack(spacing: 5) {
-            Image(systemName: "checkmark.circle.fill")
-              .font(.system(size: 11))
-              .foregroundStyle(.green)
-            Text(verbatim: applyResult)
-              .font(.system(size: 11))
-              .foregroundStyle(.secondary)
+          if let applyResult {
+            HStack(spacing: 5) {
+              Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.green)
+              Text(verbatim: applyResult)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            }
+            .padding(.top, 2)
           }
         }
-
-        Text("category_settings_apply_footnote")
-          .font(.system(size: 11))
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
       }
-      .modifier(SettingsCardModifier())
     }
   }
 
   private var emptyRulesView: some View {
-    HStack(spacing: 12) {
+    HStack(spacing: 10) {
       Image(systemName: "tray")
-        .font(.system(size: 18, weight: .medium))
+        .font(.system(size: 15, weight: .medium))
         .foregroundStyle(.secondary)
-        .frame(width: 40, height: 40)
+        .frame(width: 32, height: 32)
         .background(Color.primary.opacity(0.05), in: Circle())
       Text("category_settings_rules_empty")
         .font(.system(size: 12))
         .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
     }
-    .padding(.vertical, 8)
+    .padding(.vertical, 6)
     .padding(.horizontal, 4)
   }
 
@@ -330,30 +254,11 @@ struct CategorySettingsPane: View {
   }
 }
 
-// MARK: - Shared card styling
-
-private struct SettingsCardModifier: ViewModifier {
-  func body(content: Content) -> some View {
-    content
-      .padding(16)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-          .fill(Color.primary.opacity(0.045))
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-          .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-      )
-  }
-}
-
-// MARK: - Default category toggle card
+// MARK: - Default category pill card
 
 private struct CategoryToggleCard: View {
   let category: CardCategory
   @Binding var isOn: Bool
-  /// Owner rename for this default category; empty = localized default.
   @Binding var name: String
   let defaultName: String
 
@@ -363,102 +268,81 @@ private struct CategoryToggleCard: View {
 
   private var iconName: String {
     switch category {
-    case .all:
-      return "square.stack.3d.up.fill"
-    case .images:
-      return "photo.fill"
-    case .video:
-      return "film.fill"
-    case .bankCard:
-      return "creditcard.fill"
-    case .secrets:
-      return "key.fill"
-    case .links:
-      return "link"
-    case .pinned:
-      return "pin.fill"
+    case .all: return "square.stack.3d.up.fill"
+    case .images: return "photo.fill"
+    case .video: return "film.fill"
+    case .bankCard: return "creditcard.fill"
+    case .secrets: return "key.fill"
+    case .links: return "link"
+    case .pinned: return "pin.fill"
     }
   }
 
   var body: some View {
-    HStack(spacing: 9) {
-      ZStack {
-        Circle()
-          .fill(accent.opacity(0.16))
-          .frame(width: 26, height: 26)
-        Image(systemName: iconName)
-          .font(.system(size: 11, weight: .semibold))
-          .foregroundStyle(accent)
-          .accessibilityHidden(true)
-      }
+    HStack(spacing: 8) {
       Circle()
         .fill(accent)
         .frame(width: 8, height: 8)
         .accessibilityHidden(true)
+
+      Image(systemName: iconName)
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(accent)
+        .frame(width: 16)
+        .accessibilityHidden(true)
+
       TextField(defaultName, text: $name)
         .textFieldStyle(.plain)
         .font(.system(size: 12.5, weight: .medium))
         .lineLimit(1)
-        .frame(maxWidth: 130, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .help(Text("category_settings_rename_help"))
         .accessibilityLabel(Text("category_settings_rename_label"))
-      Spacer(minLength: 6)
+
       if category != .all {
         Toggle("", isOn: $isOn)
           .labelsHidden()
           .toggleStyle(.switch)
-          .controlSize(.small)
+          .controlSize(.mini)
           .accessibilityLabel(Text(verbatim: defaultName))
       }
     }
     .padding(.horizontal, 11)
-    .padding(.vertical, 8)
+    .padding(.vertical, 9)
     .background(
-      RoundedRectangle(cornerRadius: 9, style: .continuous)
-        .fill(Color.primary.opacity(isOn ? 0.05 : 0.02))
+      RoundedRectangle(cornerRadius: 11, style: .continuous)
+        .fill(accent.opacity(isOn ? 0.08 : 0.03))
     )
-    .overlay(
-      RoundedRectangle(cornerRadius: 9, style: .continuous)
-        .strokeBorder(accent.opacity(isOn ? 0.26 : 0.08), lineWidth: 1)
-    )
-    .opacity(isOn ? 1 : 0.68)
-    .animation(.easeInOut(duration: 0.16), value: isOn)
+    .opacity(isOn ? 1 : 0.62)
+    .animation(.spring(response: 0.22, dampingFraction: 0.8), value: isOn)
   }
 }
 
-// MARK: - Custom tag order row
+// MARK: - Custom tag pill
 
-/// One custom tag row in Settings → Categories. Order is read-only here
-/// (T-1243): it mirrors the shared `PinboardStore.boards` order, which is
-/// reordered by dragging on the header tag bar.
-private struct PinboardOrderRow: View {
+private struct PinboardPill: View {
   let board: Pinboard
 
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 6) {
       Circle()
         .fill(DockPalette.color(board.color.hex))
-        .frame(width: 9, height: 9)
+        .frame(width: 8, height: 8)
         .accessibilityHidden(true)
       Text(verbatim: board.name)
-        .font(.system(size: 12.5, weight: .medium))
+        .font(.system(size: 12, weight: .medium))
         .lineLimit(1)
-      Spacer(minLength: 6)
       Text(verbatim: "\(board.itemIDs.count)")
-        .font(.system(size: 11, weight: .medium))
+        .font(.system(size: 10.5, weight: .semibold))
         .monospacedDigit()
         .foregroundStyle(.secondary)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1)
+        .background(Color.primary.opacity(0.06), in: Capsule())
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 8)
-    .background(
-      RoundedRectangle(cornerRadius: 9, style: .continuous)
-        .fill(Color.primary.opacity(0.04))
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: 9, style: .continuous)
-        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-    )
+    .padding(.horizontal, 10)
+    .padding(.vertical, 6)
+    .background(Color.primary.opacity(0.045), in: Capsule())
     .accessibilityLabel(Text(verbatim: board.name))
   }
 }
@@ -484,11 +368,10 @@ private struct RuleRowView: View {
       .controlSize(.mini)
       .accessibilityLabel(Text("category_settings_rule_enabled_label"))
 
-      VStack(alignment: .leading, spacing: 5) {
+      VStack(alignment: .leading, spacing: 4) {
         Text(verbatim: rule.name.isEmpty ? "—" : rule.name)
           .font(.system(size: 12.5, weight: .semibold))
           .lineLimit(1)
-          .truncationMode(.tail)
 
         HStack(spacing: 5) {
           badge(
@@ -521,7 +404,7 @@ private struct RuleRowView: View {
           .background(Color.primary.opacity(0.06), in: Circle())
           .contentShape(Circle())
       }
-      .buttonStyle(.plain)
+      .buttonStyle(SettingsPressButtonStyle(scale: 0.92))
       .help(Text("category_settings_edit_rule"))
       .accessibilityLabel(Text("category_settings_edit_rule"))
 
@@ -532,24 +415,20 @@ private struct RuleRowView: View {
           .font(.system(size: 10.5, weight: .semibold))
           .foregroundStyle(Color.red.opacity(0.85))
           .frame(width: 24, height: 24)
-          .background(Color.red.opacity(0.08), in: Circle())
+          .background(Color.red.opacity(0.09), in: Circle())
           .contentShape(Circle())
       }
-      .buttonStyle(.plain)
+      .buttonStyle(SettingsPressButtonStyle(scale: 0.92))
       .help(Text("category_settings_delete_rule"))
       .accessibilityLabel(Text("category_settings_delete_rule"))
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 9)
     .background(
-      RoundedRectangle(cornerRadius: 10, style: .continuous)
+      RoundedRectangle(cornerRadius: 11, style: .continuous)
         .fill(Color.primary.opacity(rule.enabled ? 0.04 : 0.02))
     )
-    .overlay(
-      RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-    )
-    .opacity(rule.enabled ? 1 : 0.62)
+    .opacity(rule.enabled ? 1 : 0.6)
   }
 
   private func badge(text: String, tint: Color, systemImage: String?) -> some View {
@@ -568,7 +447,7 @@ private struct RuleRowView: View {
     }
     .foregroundStyle(tint)
     .padding(.horizontal, 6)
-    .padding(.vertical, 2.5)
+    .padding(.vertical, 2)
     .background(tint.opacity(colorScheme == .dark ? 0.22 : 0.12), in: Capsule())
   }
 
@@ -588,15 +467,13 @@ private struct RuleRowView: View {
   private var targetColor: Color {
     switch rule.targetKind {
     case .category:
-      guard let category = CardCategory(rawValue: rule.targetID) else {
-        return Color.gray
-      }
+      guard let category = CardCategory(rawValue: rule.targetID) else { return .gray }
       return DockPalette.categoryDot(category)
     case .pinboard:
       if let board = pinboardStore.board(withID: rule.targetID) {
         return DockPalette.color(board.color.hex)
       }
-      return Color.gray
+      return .gray
     }
   }
 }
