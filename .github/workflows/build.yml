@@ -158,24 +158,46 @@ jobs:
             exit 1
           fi
           echo "Signing identity: $IDENTITY"
-          # 内到外签嵌套代码（深路径优先），App 本体最后单独签
-          find "$APP/Contents" \( -name "*.framework" -o -name "*.xpc" \
-              -o -name "*.app" -o -name "*.dylib" \) -print0 \
-            | tr '\0' '\n' | awk '{print length, $0}' | sort -rn | cut -d' ' -f2- \
-            | while IFS= read -r item; do
-                echo "sign nested: $item"
-                codesign --force --options runtime --timestamp \
-                  --sign "$IDENTITY" "$item"
-              done
-          # Sparkle 的 Autoupdate 可执行文件无扩展名，单独签
-          for helper in "$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate" \
-                        "$APP/Contents/Frameworks/Sparkle.framework/Autoupdate"; do
-            if [[ -f "$helper" ]]; then
-              echo "sign helper: $helper"
-              codesign --force --options runtime --timestamp \
-                --sign "$IDENTITY" "$helper"
+          # 内到外签嵌套代码，顺序不可颠倒（T-1252 打回实测）：
+          # 1) 无扩展名 helper 先签——Sparkle 的 Autoupdate 在
+          #    Sparkle.framework 内部，framework 封签后再重签它会
+          #    破坏封签（nested code is modified or invalid）；
+          # 2) .xpc/.app/.dylib 深路径优先；3) .framework；4) App 本体。
+          # 任一 codesign 失败立即 exit 1，不许带病发版。清单先落文件
+          # 再 while 读，避免管道子 shell 吞掉失败。
+          sign_item() {
+            echo "sign: $1"
+            codesign --force --options runtime --timestamp \
+              --sign "$IDENTITY" "$1" \
+              || { echo "::error::codesign failed: $1"; exit 1; }
+          }
+          AUTOUPDATE="$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate"
+          if [[ -f "$AUTOUPDATE" ]]; then
+            sign_item "$AUTOUPDATE"
+          fi
+          NESTED_LIST="$RUNNER_TEMP/nested-code.txt"
+          find "$APP/Contents" \( -name "*.xpc" -o -name "*.app" \
+              -o -name "*.dylib" \) -print \
+            | awk '{print length, $0}' | sort -rn | cut -d' ' -f2- \
+            > "$NESTED_LIST"
+          while IFS= read -r item; do
+            [[ -n "$item" ]] && sign_item "$item"
+          done < "$NESTED_LIST"
+          find "$APP/Contents" -name "*.framework" -print \
+            | awk '{print length, $0}' | sort -rn | cut -d' ' -f2- \
+            > "$NESTED_LIST"
+          while IFS= read -r item; do
+            [[ -n "$item" ]] && sign_item "$item"
+          done < "$NESTED_LIST"
+          # framework 封签后立即深校验，签名顺序回归在此处就阻断
+          SPARKLE_FW="$APP/Contents/Frameworks/Sparkle.framework"
+          if [[ -d "$SPARKLE_FW" ]]; then
+            if ! codesign --verify --deep --strict --verbose=2 "$SPARKLE_FW"; then
+              echo "::error::codesign verify failed: $SPARKLE_FW"
+              exit 1
             fi
-          done
+            echo "Sparkle.framework verify OK"
+          fi
           # entitlements 里的 $(PRODUCT_BUNDLE_IDENTIFIER) 需展开为实际 bundle id
           BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
           ENTITLEMENTS="$RUNNER_TEMP/Maccy.entitlements"
@@ -183,7 +205,13 @@ jobs:
             Maccy/Maccy.entitlements > "$ENTITLEMENTS"
           codesign --force --options runtime --timestamp \
             --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$APP"
-          codesign --verify --deep --strict "$APP" && echo "codesign verify OK"
+          # verify 必须真正阻断：不可写 `verify && echo`——bash -e 下
+          # && 左侧失败不触发退出，T-1252 实测校验失败仍照常发版。
+          if ! codesign --verify --deep --strict --verbose=2 "$APP"; then
+            echo "::error::codesign --verify --deep --strict failed: $APP"
+            exit 1
+          fi
+          echo "codesign verify OK"
           codesign -dvvv "$APP" 2>&1 | grep -E "^(Authority|TeamIdentifier|flags|Timestamp)" || true
           AUTHORITY="$(codesign -dvvv "$APP" 2>&1 | sed -nE 's/^Authority=(.*)/\1/p' | head -1)"
           [[ "$AUTHORITY" == "$IDENTITY" ]] || { echo "::error::Authority '$AUTHORITY' != identity '$IDENTITY'"; exit 1; }
