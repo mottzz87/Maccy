@@ -145,7 +145,13 @@ jobs:
             | sed -nE 's/.*"(Developer ID Application:[^"]+)".*/\1/p' | head -1)"
           if [[ -z "$IDENTITY" ]]; then
             echo "::error::no Developer ID Application identity in imported certificate"
+            security find-identity -p codesigning "$KEYCHAIN" || true
             security find-identity -v -p codesigning "$KEYCHAIN" || true
+            security find-certificate -a "$KEYCHAIN" 2>/dev/null \
+              | grep -E '"labl"|"subj"' || true
+            # 身份清单发 annotation 便于 API 侧诊断（只有证书名，无密钥材料）
+            security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null \
+              | while IFS= read -r line; do echo "::notice::identity: $line"; done
             exit 1
           fi
           echo "Signing identity: $IDENTITY"
